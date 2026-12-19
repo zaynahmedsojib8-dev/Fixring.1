@@ -1015,7 +1015,7 @@ export function ListeningPartyView({
         <span className="party-profile-avatar" style={{ background: avatarColorFor(nickname || profile?.name || 'You') }}>{(nickname || profile?.name || 'Y')[0].toUpperCase()}</span>
         <div className="party-profile-meta">
           <strong>{nickname || profile?.name || 'Not logged in'}</strong>
-          <small>{profile?.guest ? 'Guest profile — sign up to keep this name with a PIN' : profile?.name ? 'Logged in — your name shows in members + chat' : 'Log in / sign up so members see your name'}</small>
+          <small>{profile?.guest ? 'Guest profile — sign up to keep this name with a PIN' : profile?.email ? `Gmail: ${profile.email} — verified` : profile?.name ? 'Logged in — your name shows in members + chat' : 'Log in / sign up so members see your name'}</small>
         </div>
         <span className={`party-profile-badge ${profile?.guest ? 'is-guest' : ''}`}>{profile?.guest ? 'GUEST' : profile?.name ? 'PROFILE' : 'NO LOGIN'}</span>
         <button type="button" className="pill-button outline-button small-pill" onClick={() => { setGateMode('welcome'); setGateError(''); setShowGate(true); }}><LogIn size={13} /> {profile?.name ? 'Edit profile' : 'Log in / Sign up'}</button>

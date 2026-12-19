@@ -7,19 +7,21 @@ type PinInputProps = {
   autoFocus?: boolean;
   disabled?: boolean;
   ariaLabel?: string;
+  /** Number of boxes: 4 for the profile PIN, 6 for the Gmail OTP code. */
+  length?: number;
 };
 
 /**
- * Pro 4-digit PIN entry: four large boxes that auto-advance on type,
- * step back on backspace, distribute a paste across the boxes, and can
- * be revealed/hidden with the eye toggle. Value stays a plain
- * 0–4 digit string so all existing PIN logic (hash/verify) is unchanged.
+ * Pro code entry: large boxes that auto-advance on type, step back on
+ * backspace, distribute a paste across the boxes, and can be
+ * revealed/hidden with the eye toggle. Value stays a plain digit
+ * string so all existing PIN/OTP logic is unchanged.
  */
-export function PinInput({ value, onChange, autoFocus = false, disabled = false, ariaLabel = 'PIN' }: PinInputProps) {
+export function PinInput({ value, onChange, autoFocus = false, disabled = false, ariaLabel = 'PIN', length = 4 }: PinInputProps) {
   const refs = useRef<Array<HTMLInputElement | null>>([]);
   const [show, setShow] = useState(false);
-  const safe = value.replace(/\D/g, '').slice(0, 4);
-  const chars = Array.from({ length: 4 }, (_, i) => safe[i] || '');
+  const safe = value.replace(/\D/g, '').slice(0, length);
+  const chars = Array.from({ length }, (_, i) => safe[i] || '');
 
   const focusBox = (index: number) => {
     const el = refs.current[index];
@@ -31,24 +33,24 @@ export function PinInput({ value, onChange, autoFocus = false, disabled = false,
 
   const handleChange = (index: number, raw: string) => {
     if (raw === '') {
-      onChange((safe.slice(0, index) + safe.slice(index + 1)).slice(0, 4));
+      onChange((safe.slice(0, index) + safe.slice(index + 1)).slice(0, length));
       return;
     }
     const digit = raw.replace(/\D/g, '').slice(-1);
     if (!digit) return;
-    onChange((safe.slice(0, index) + digit + safe.slice(index + 1)).slice(0, 4));
-    if (index < 3) focusBox(index + 1);
+    onChange((safe.slice(0, index) + digit + safe.slice(index + 1)).slice(0, length));
+    if (index < length - 1) focusBox(index + 1);
   };
 
   const handleKeyDown = (index: number, event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Backspace' && !chars[index] && index > 0) {
       event.preventDefault();
-      onChange((safe.slice(0, index - 1) + safe.slice(index)).slice(0, 4));
+      onChange((safe.slice(0, index - 1) + safe.slice(index)).slice(0, length));
       focusBox(index - 1);
     } else if (event.key === 'ArrowLeft' && index > 0) {
       event.preventDefault();
       focusBox(index - 1);
-    } else if (event.key === 'ArrowRight' && index < 3) {
+    } else if (event.key === 'ArrowRight' && index < length - 1) {
       event.preventDefault();
       focusBox(index + 1);
     }
@@ -56,10 +58,10 @@ export function PinInput({ value, onChange, autoFocus = false, disabled = false,
 
   const handlePaste = (event: React.ClipboardEvent<HTMLInputElement>) => {
     event.preventDefault();
-    const text = (event.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0, 4);
+    const text = (event.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0, length);
     if (!text) return;
     onChange(text);
-    focusBox(Math.min(text.length, 3));
+    focusBox(Math.min(text.length, length - 1));
   };
 
   return (
@@ -77,7 +79,7 @@ export function PinInput({ value, onChange, autoFocus = false, disabled = false,
             disabled={disabled}
             value={ch}
             maxLength={2}
-            aria-label={`${ariaLabel} digit ${i + 1} of 4`}
+            aria-label={`${ariaLabel} digit ${i + 1} of ${length}`}
             onChange={(event) => handleChange(i, event.target.value)}
             onKeyDown={(event) => handleKeyDown(i, event)}
             onPaste={handlePaste}
@@ -89,8 +91,8 @@ export function PinInput({ value, onChange, autoFocus = false, disabled = false,
         type="button"
         className="pin-eye"
         onClick={() => setShow((s) => !s)}
-        aria-label={show ? 'Hide PIN' : 'Show PIN'}
-        title={show ? 'Hide PIN' : 'Show PIN'}
+        aria-label={show ? 'Hide code' : 'Show code'}
+        title={show ? 'Hide code' : 'Show code'}
       >
         {show ? <EyeOff size={17} /> : <Eye size={17} />}
       </button>

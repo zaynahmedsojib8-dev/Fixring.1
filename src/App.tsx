@@ -4,8 +4,8 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowDown, ArrowUp, ArrowUpRight, AudioLines, Bell, Captions, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight,
   ClipboardPaste, Clock3, Copy, Disc3, Download, Eye, EyeOff, FileText, FolderOpen, Gauge, GripVertical, Heart, House, ImagePlus, LayoutGrid, Library, Link2, ListMusic,
-  LoaderCircle, Lock, LogIn, LogOut, Maximize2, Mic, Mic2, MoreHorizontal, Music2, PanelLeftClose, PanelLeftOpen,
-  Pause, PictureInPicture2, Pin, Play, Plus, Radio, Repeat2, Repeat1, Search, Share2, Shuffle,
+  LoaderCircle, Lock, LogIn, LogOut, Mail, Maximize2, Mic, Mic2, MoreHorizontal, Music2, PanelLeftClose, PanelLeftOpen,
+  Pause, PictureInPicture2, Pin, Play, Plus, Radio, Repeat2, Repeat1, Search, Share2, ShieldCheck, Shuffle,
   SkipBack, SkipForward, SlidersHorizontal, Sparkles, Square, Timer, Trash2, Users, UserRound, Volume2, VolumeX, Wifi, WifiOff, X,
   type LucideIcon,
 } from 'lucide-react';
@@ -22,6 +22,7 @@ import { getYouTubeController } from './youtubePlayer';
 import { applyAudioFx, fxOutputIsSilent, isFxRoutableUrl, EQ_BAND_LABELS, EQ_PRESETS, type EqBands } from './audioFx';
 import { avatarColorFor, clearProfile, guestName, hasSeenLoginV2, hasSeenLoginV3, hashPin, loadProfile, markLoginSeenV2, markLoginSeenV3, saveProfile, verifyPin, type PartyProfile } from './profile';
 import { PinInput } from './PinInput';
+import { clearCloudSession, fetchCloudMe, getCloudSession, isCloudConfigured, requestGmailOtp, saveCloudSession, verifyGmailOtp as verifyGmailOtpApi, type CloudSession } from './cloudAuth';
 
 const LazyListeningParty = lazy(() => import('./listeningParty').then((m) => ({ default: m.ListeningPartyView })));
 const MemoPoster = memo(Poster);
@@ -2005,13 +2006,36 @@ export default function App() {
   const loginPreviewName = (loginMode === 'login' && partyProfile?.hasPin ? partyProfile.name : loginName.trim()) || 'Your name';
   const loginNameValid = loginName.trim().length >= 2;
   const failLogin = (message: string) => { setLoginError(message); setLoginShake(true); window.setTimeout(() => setLoginShake(false), 480); };
+  // Gmail OTP cloud login (separate backend database — see src/cloudAuth.ts)
+  const [gmailStep, setGmailStep] = useState<'email' | 'code'>('email');
+  const [gmailEmail, setGmailEmail] = useState(() => loadProfile()?.email || '');
+  const [gmailName, setGmailName] = useState(() => loadProfile()?.name || '');
+  const [gmailOtp, setGmailOtp] = useState('');
+  const [gmailError, setGmailError] = useState('');
+  const [gmailNotice, setGmailNotice] = useState('');
+  const [gmailBusy, setGmailBusy] = useState(false);
+  const [cloudSession, setCloudSession] = useState<CloudSession | null>(() => getCloudSession());
+  const gmailConfigured = isCloudConfigured();
+  const failGmail = (message: string) => { setGmailError(message); setLoginShake(true); window.setTimeout(() => setLoginShake(false), 480); };
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [toast, setToast] = useState('');
   // Keep the header profile pill in sync after Party sign-up/guest flows.
   useEffect(() => { setPartyProfile(loadProfile()); }, [location.pathname]);
-  const closeLoginSheet = () => { markLoginSeenV2(); markLoginSeenV3(); setLoginOpen(false); setLoginError(''); };
+  // Refresh the Gmail cloud profile (name/email) once on app start.
+  useEffect(() => {
+    const session = getCloudSession();
+    if (!session?.token) return;
+    void fetchCloudMe(session.token).then((res) => {
+      if (res?.user) {
+        const fresh: CloudSession = { token: session.token, email: res.user.email, name: res.user.name, userId: res.user.id };
+        saveCloudSession(fresh);
+        setCloudSession(fresh);
+      }
+    }).catch(() => { /* offline or server down — keep the local session quietly */ });
+  }, []);
+  const closeLoginSheet = () => { markLoginSeenV2(); markLoginSeenV3(); setLoginOpen(false); setLoginError(''); setGmailStep('email'); setGmailOtp(''); setGmailError(''); setGmailNotice(''); };
   const openLoginSheet = (mode?: 'signup' | 'login') => {
     const saved = loadProfile();
     setPartyProfile(saved);
@@ -2019,6 +2043,8 @@ export default function App() {
     setLoginPin('');
     setLoginError('');
     setLoginMode(mode || (saved?.hasPin ? 'login' : 'signup'));
+    setGmailStep('email'); setGmailOtp(''); setGmailError(''); setGmailNotice('');
+    setGmailEmail(saved?.email || ''); setGmailName(saved?.name || '');
     setLoginOpen(true);
     setAccountOpen(false);
   };
@@ -2027,6 +2053,7 @@ export default function App() {
     setPartyProfile(next);
     markLoginSeenV2(); markLoginSeenV3();
     setLoginOpen(false);
+    setGmailStep('email'); setGmailOtp(''); setGmailError(''); setGmailNotice('');
     setLoginPin('');
     setLoginError('');
     setAccountOpen(false);
@@ -2074,8 +2101,54 @@ export default function App() {
       `Continuing as ${name}. You can sign up anytime from the profile icon.`,
     );
   };
+  const sendGmailOtp = async () => {
+    const email = gmailEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { failGmail('Enter a valid Gmail / email address.'); return; }
+    if (!gmailConfigured) { failGmail('Gmail login server is not connected yet. Owner setup pending (backend URL) — name/PIN login below still works.'); return; }
+    setGmailBusy(true); setGmailError(''); setGmailNotice('');
+    try {
+      const res = await requestGmailOtp(email);
+      setGmailEmail(email);
+      setGmailStep('code');
+      setGmailOtp('');
+      setGmailNotice(res.devOtp ? `Test mode — your code is ${res.devOtp}` : '');
+    } catch (err) {
+      failGmail(err instanceof Error ? err.message : 'Could not send the code. Try again.');
+    } finally { setGmailBusy(false); }
+  };
+  const submitGmailOtp = async () => {
+    const email = gmailEmail.trim().toLowerCase();
+    if (gmailOtp.length !== 6) { failGmail('Enter the full 6-digit code from your Gmail.'); return; }
+    setGmailBusy(true); setGmailError('');
+    try {
+      const res = await verifyGmailOtpApi(email, gmailOtp, gmailName);
+      const existing = loadProfile();
+      const session: CloudSession = { token: res.token, email: res.user.email, name: res.user.name, userId: res.user.id };
+      saveCloudSession(session);
+      setCloudSession(session);
+      finishLoginSave(
+        { name: res.user.name, guest: false, hasPin: existing?.hasPin ?? false, pinHash: existing?.pinHash, email: res.user.email, cloudUserId: res.user.id, createdAt: existing?.createdAt || res.user.createdAt || Date.now() },
+        res.isNewUser ? `Gmail account created. Welcome to Zynx, ${res.user.name}!` : `Welcome back, ${res.user.name}! Gmail verified.`,
+      );
+    } catch (err) {
+      failGmail(err instanceof Error ? err.message : 'Wrong or expired code. Try again.');
+    } finally { setGmailBusy(false); }
+  };
+  const disconnectGmail = () => {
+    clearCloudSession();
+    setCloudSession(null);
+    const current = loadProfile();
+    if (current?.email || current?.cloudUserId) {
+      saveProfile({ ...current, email: undefined, cloudUserId: undefined });
+      setPartyProfile(loadProfile());
+    }
+    setAccountOpen(false);
+    setToast('Gmail disconnected from this device.');
+  };
   const logoutProfile = () => {
     clearProfile();
+    clearCloudSession();
+    setCloudSession(null);
     setPartyProfile(null);
     setLoginName('');
     setLoginPin('');
@@ -4098,6 +4171,8 @@ export default function App() {
               {partyProfile ? (<>
                 <strong className="account-popover-title"><span className="header-profile-avatar" style={{ background: avatarColorFor(partyProfile.name) }}>{partyProfile.name[0].toUpperCase()}</span>{partyProfile.name}{partyProfile.guest ? ' · Guest' : ''}</strong>
                 <p className="account-popover-sub">{partyProfile.hasPin ? 'PIN lock on. This name shows in Listening Party members and chat.' : 'This name shows in Listening Party members and chat.'}</p>
+                {partyProfile.email && <p className="account-popover-sub gmail-popover-note"><Mail size={13} /> Gmail: {partyProfile.email}</p>}
+                {cloudSession && <button type="button" onClick={disconnectGmail}><ShieldCheck size={16} /> Disconnect Gmail</button>}
                 <button type="button" onClick={() => openLoginSheet('signup')}><UserRound size={16} /> Edit profile / name</button>
                 <button type="button" onClick={() => { navigate('/party'); setAccountOpen(false); }}><Users size={16} /> Listening Party</button>
                 <button type="button" onClick={logoutProfile}><LogOut size={16} /> Log out</button>
@@ -4739,7 +4814,7 @@ export default function App() {
           role="dialog"
           aria-modal="true"
           aria-label="Log in or sign up to Zynx Player"
-          onSubmit={(event) => { event.preventDefault(); void (loginMode === 'login' && partyProfile?.hasPin ? completeLoginWithPin() : completeSignUp()); }}
+          onSubmit={(event) => { event.preventDefault(); if (gmailStep === 'code') { void submitGmailOtp(); } else { void (loginMode === 'login' && partyProfile?.hasPin ? completeLoginWithPin() : completeSignUp()); } }}
         >
           <button type="button" className="icon-button login-close" aria-label="Close login" onClick={closeLoginSheet}><X size={19} /></button>
 
@@ -4766,6 +4841,51 @@ export default function App() {
             </div>
             {(loginNameValid || (loginMode === 'login' && partyProfile?.hasPin)) && <span className="login-valid-badge"><Check size={12} strokeWidth={3} /> Ready</span>}
           </div>
+
+          <section className="gmail-card" aria-label="Login with Gmail OTP">
+            <div className="gmail-card-head">
+              <span className="gmail-icon"><Mail size={19} /></span>
+              <div className="gmail-card-text">
+                <strong>Login with Gmail OTP</strong>
+                <small>We email a 6-digit code to your Gmail — no password needed</small>
+              </div>
+              <span className={`gmail-status${gmailConfigured ? ' is-on' : ''}`}>{gmailConfigured ? 'Server ready' : 'Setup needed'}</span>
+            </div>
+            {gmailStep === 'email' ? (
+              <>
+                <label className="login-field gmail-field">
+                  <span className="login-field-label"><Mail size={13} /> Gmail address</span>
+                  <span className="login-input-wrap">
+                    <input type="email" inputMode="email" autoComplete="email" spellCheck={false} placeholder="you@gmail.com" value={gmailEmail} onChange={(event) => { setGmailEmail(event.target.value); setGmailError(''); }} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void sendGmailOtp(); } }} />
+                  </span>
+                </label>
+                <button type="button" className="pill-button accent-button login-submit login-cta gmail-cta" onClick={() => void sendGmailOtp()} disabled={gmailBusy || !gmailEmail.trim()}>
+                  {gmailBusy ? <><LoaderCircle size={17} className="spin" /> Sending code…</> : <><Mail size={16} /> Send OTP to Gmail</>}
+                </button>
+                {!gmailConfigured && <p className="gmail-warn">Gmail server is not connected in this build yet (owner setup pending). Name/PIN login below works right now.</p>}
+              </>
+            ) : (
+              <>
+                <p className="gmail-sent-note"><ShieldCheck size={14} /> Code sent to <strong>{gmailEmail}</strong> — enter it below. <button type="button" className="login-linklike" onClick={() => { setGmailStep('email'); setGmailOtp(''); setGmailError(''); setGmailNotice(''); }}>Change email</button></p>
+                {gmailNotice && <p className="gmail-dev-note">{gmailNotice}</p>}
+                <div className="login-field">
+                  <span className="login-field-label"><Lock size={13} /> 6-digit Gmail code <em>expires in 10 min</em></span>
+                  <PinInput length={6} value={gmailOtp} onChange={(v) => { setGmailOtp(v); setGmailError(''); }} autoFocus ariaLabel="6 digit Gmail OTP code" />
+                </div>
+                <label className="login-field">
+                  <span className="login-field-label"><UserRound size={13} /> Your name <em>new account</em></span>
+                  <span className="login-input-wrap">
+                    <input autoComplete="name" autoCapitalize="words" spellCheck={false} maxLength={24} placeholder="What should Party call you?" value={gmailName} onChange={(event) => { setGmailName(event.target.value); setGmailError(''); }} />
+                  </span>
+                </label>
+                <button type="button" className="pill-button accent-button login-submit login-cta gmail-cta" onClick={() => void submitGmailOtp()} disabled={gmailBusy || gmailOtp.length !== 6}>
+                  {gmailBusy ? <><LoaderCircle size={17} className="spin" /> Verifying…</> : <><ShieldCheck size={16} /> Verify &amp; Login</>}
+                </button>
+                <p className="gmail-resend">Code not received? Check Spam, then <button type="button" className="login-linklike" onClick={() => void sendGmailOtp()} disabled={gmailBusy}>Resend code</button></p>
+              </>
+            )}
+            {gmailError && <p className="login-error" role="alert"><span className="login-error-badge">!</span>{gmailError}</p>}
+          </section>
 
           <div className="login-tabs" role="tablist" aria-label="Log in or sign up">
             <span className={`login-tab-thumb${loginMode === 'signup' ? ' is-signup' : ''}`} aria-hidden="true" />

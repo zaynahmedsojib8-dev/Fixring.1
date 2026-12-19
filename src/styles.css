@@ -4687,3 +4687,61 @@ button, a, input, select, textarea, label, [role="button"] { touch-action: manip
 .party-gate-field .pin-input-row { margin-top: 0; }
 .party-gate-submit { height: 50px; border-radius: 14px; font-weight: 900; transition: transform .14s ease, filter .18s ease; }
 .party-gate-submit:active { transform: scale(.985); }
+
+/* ================= GMAIL OTP LOGIN (v4) ================= */
+.gmail-card {
+  margin-top: 18px; padding: 16px;
+  border-radius: 18px;
+  border: 1px solid rgba(241, 123, 137, .35);
+  background: linear-gradient(150deg, rgba(197, 43, 69, .16), rgba(255, 255, 255, .045) 55%);
+  box-shadow: inset 0 1px rgba(255, 255, 255, .10);
+}
+.gmail-card-head { display: flex; align-items: center; gap: 11px; }
+.gmail-icon {
+  flex: none; width: 42px; height: 42px; border-radius: 13px;
+  display: grid; place-items: center; color: #fff;
+  background: linear-gradient(135deg, #e11d48, #c52b45 60%, #f17b89);
+  box-shadow: 0 8px 20px rgba(197, 43, 69, .4);
+}
+.gmail-card-text { display: flex; flex-direction: column; min-width: 0; }
+.gmail-card-text strong { font-size: 14.5px; font-weight: 900; }
+.gmail-card-text small { color: var(--muted); font-size: 11.5px; margin-top: 1px; line-height: 1.35; }
+.gmail-status {
+  margin-left: auto; flex: none;
+  padding: 4px 10px; border-radius: 999px;
+  color: #fcd34d; background: rgba(251, 191, 36, .12);
+  border: 1px solid rgba(251, 191, 36, .4);
+  font-size: 10.5px; font-weight: 900; letter-spacing: .02em;
+}
+.gmail-status.is-on {
+  color: #86efac; background: rgba(74, 222, 128, .12);
+  border-color: rgba(74, 222, 128, .42);
+}
+.gmail-card .gmail-field { margin-top: 14px; }
+.gmail-card .gmail-cta { margin-top: 14px; height: 50px; }
+.gmail-warn {
+  margin: 12px 0 0; padding: 9px 12px; border-radius: 11px;
+  border: 1px dashed rgba(251, 191, 36, .45);
+  background: rgba(251, 191, 36, .08);
+  color: #fde68a; font-size: 11.5px; line-height: 1.5; font-weight: 600;
+}
+.gmail-sent-note {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 5px;
+  margin: 4px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5;
+}
+.gmail-sent-note svg { color: #4ade80; flex: none; }
+.gmail-sent-note strong { color: #fff; }
+.gmail-dev-note {
+  margin: 10px 0 0; padding: 9px 12px; border-radius: 11px;
+  border: 1px solid rgba(96, 165, 250, .45); background: rgba(59, 130, 246, .12);
+  color: #bfdbfe; font-size: 12.5px; font-weight: 700;
+}
+.gmail-resend { margin: 12px 0 0; text-align: center; color: var(--muted); font-size: 12.5px; }
+.gmail-card .pin-boxes { gap: 8px; }
+.gmail-card .pin-box { height: 54px; font-size: 20px; }
+.gmail-popover-note { display: flex; align-items: center; gap: 6px; color: #86efac !important; }
+.gmail-popover-note svg { flex: none; }
+@media (max-width: 380px) {
+  .gmail-card .pin-box { height: 50px; font-size: 18px; }
+  .gmail-card { padding: 14px; }
+}

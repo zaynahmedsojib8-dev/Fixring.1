@@ -15,6 +15,9 @@ export type PartyProfile = {
   hasPin: boolean;
   pinHash?: string;
   createdAt: number;
+  /** Gmail address when signed in with Gmail OTP. */
+  email?: string;
+  cloudUserId?: string;
 };
 
 const PROFILE_KEY = 'zynx-party-profile-v1';
@@ -51,6 +54,8 @@ export function loadProfile(): PartyProfile | null {
       hasPin: !!parsed.hasPin && !!parsed.pinHash,
       pinHash: parsed.pinHash,
       createdAt: typeof parsed.createdAt === 'number' ? parsed.createdAt : Date.now(),
+      email: typeof parsed.email === 'string' && parsed.email.trim() ? parsed.email : undefined,
+      cloudUserId: typeof parsed.cloudUserId === 'string' && parsed.cloudUserId ? parsed.cloudUserId : undefined,
     };
   } catch {
     return null;

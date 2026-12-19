@@ -20,6 +20,26 @@
   status = 200
 
 [[redirects]]
+  from = "/api/auth/request-otp"
+  to = "/.netlify/functions/auth-request-otp"
+  status = 200
+
+[[redirects]]
+  from = "/api/auth/verify-otp"
+  to = "/.netlify/functions/auth-verify-otp"
+  status = 200
+
+[[redirects]]
+  from = "/api/auth/me"
+  to = "/.netlify/functions/auth-me"
+  status = 200
+
+[[redirects]]
+  from = "/api/admin/users"
+  to = "/.netlify/functions/auth-admin"
+  status = 200
+
+[[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200
