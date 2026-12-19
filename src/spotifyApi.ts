@@ -1,5 +1,5 @@
 import type { Track } from './data';
-import { apiUrl } from './apiBase';
+import { apiUrl, nativePostJson } from './apiBase';
 
 export type SpotifyArtist = {
   id: string;
@@ -240,43 +240,51 @@ async function findYouTubeMatchKeyless(track: Track, signal?: AbortSignal): Prom
   const queries = [...new Set([
     `${track.title} ${track.artist}`.trim(),
     `${track.title} ${track.artist} official audio`.trim(),
+    `${track.title} ${track.artist} audio`.trim(),
   ].filter(Boolean))];
-  for (const query of queries) {
-    if (signal?.aborted) return null;
+  const endpoint = 'https://www.youtube.com/youtubei/v1/search?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8';
+  const bodyFor = (query: string) => ({
+    context: {
+      client: {
+        clientName: 'WEB',
+        clientVersion: '2.20240726.09.00',
+        hl: 'en',
+        gl: 'US',
+        utcOffsetMinutes: 0,
+      },
+    },
+    query,
+  });
+  const searchOne = async (query: string): Promise<ReturnType<typeof parseInnertubeVideos>> => {
+    // Native HTTP first on Android: bypasses WebView CORS/origin blocks that
+    // silently killed the keyless search inside the APK.
+    const native = await nativePostJson<unknown>(endpoint, bodyFor(query), 6000);
+    if (native) return parseInnertubeVideos(native);
     try {
       const controller = new AbortController();
       const timer = window.setTimeout(() => controller.abort(), 8000);
       const onAbort = () => controller.abort();
       signal?.addEventListener('abort', onAbort, { once: true });
-      const res = await fetch('https://www.youtube.com/youtubei/v1/search?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8', {
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          context: {
-            client: {
-              clientName: 'WEB',
-              clientVersion: '2.20240726.09.00',
-              hl: 'en',
-              gl: 'US',
-              utcOffsetMinutes: 0,
-            },
-          },
-          query,
-        }),
+        body: JSON.stringify(bodyFor(query)),
         signal: controller.signal,
       });
       window.clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
-      if (!res.ok) continue;
-      const json = (await res.json().catch(() => null)) as unknown;
-      const best = pickBestYouTubeVideo(parseInnertubeVideos(json), track);
-      if (best) return { videoId: best.videoId, title: best.title, channel: best.channel };
+      if (!res.ok) return [];
+      return parseInnertubeVideos(await res.json().catch(() => null));
     } catch {
-      if (signal?.aborted) return null;
-      // try the next query phrasing
+      return [];
     }
-  }
-  return null;
+  };
+  // All phrasings in parallel; candidates compete and the best-scoring wins.
+  const settled = await Promise.allSettled(queries.map(searchOne));
+  if (signal?.aborted) return null;
+  const all = settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+  const best = pickBestYouTubeVideo(all, track);
+  return best ? { videoId: best.videoId, title: best.title, channel: best.channel } : null;
 }
 
 /** Find the full-length YouTube video for a track. Backend first (when

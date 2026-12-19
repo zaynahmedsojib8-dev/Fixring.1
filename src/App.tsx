@@ -3754,7 +3754,7 @@ export default function App() {
   let content: ReactNode;
   if (path === '/party' || path.startsWith('/party/') || (path === '/' && hasPartyRoomParam)) {
     content = (
-      <Suspense fallback={null}>
+      <Suspense fallback={<div className="party-loading"><LoaderCircle className="spin" size={30} /><p>Loading Listening Party...</p></div>}>
         <LazyListeningParty
           activeTrack={activeTrack}
           playing={playing}

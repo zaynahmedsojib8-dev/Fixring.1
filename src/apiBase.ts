@@ -12,6 +12,8 @@
  *   direct public-API fallbacks (iTunes, Saavn, LRCLIB) keep working offline
  *   of that backend. See ANDROID.md.
  */
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
+
 const rawBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '';
 
 export const API_BASE_URL = rawBase.replace(/\/+$/, '');
@@ -32,4 +34,44 @@ export function absoluteApiUrl(url?: string | null): string | undefined {
   if (!url) return url ?? undefined;
   if (url.startsWith('/api/')) return apiUrl(url);
   return url;
+}
+
+/**
+ * Native HTTP via Capacitor (Android): requests go through the OS network
+ * stack, so WebView CORS / origin blocks cannot kill public-API calls
+ * (YouTube Innertube search, Saavn search) inside the APK. On web or on any
+ * native failure these return null and callers fall back to fetch().
+ */
+async function nativeRequestJson(url: string, method: 'GET' | 'POST', body: unknown, timeoutMs: number): Promise<unknown> {
+  const resP = CapacitorHttp.request({
+    url,
+    method,
+    headers: { Accept: 'application/json', ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}) },
+    ...(method === 'POST' ? { data: JSON.stringify(body ?? {}) } : {}),
+    connectTimeout: timeoutMs,
+    readTimeout: timeoutMs,
+  });
+  const timeoutP = new Promise<never>((_resolve, reject) => {
+    window.setTimeout(() => reject(new Error('native-http-timeout')), timeoutMs + 2500);
+  });
+  const res = await Promise.race([resP, timeoutP]) as { status: number; data: unknown };
+  if (!res || res.status < 200 || res.status >= 300) return null;
+  if (typeof res.data === 'string') {
+    try { return JSON.parse(res.data) as unknown; } catch { return null; }
+  }
+  return res.data ?? null;
+}
+
+export async function nativeGetJson<T>(url: string, timeoutMs = 8000): Promise<T | null> {
+  try {
+    if (!Capacitor.isNativePlatform()) return null;
+    return (await nativeRequestJson(url, 'GET', undefined, timeoutMs)) as T | null;
+  } catch { return null; }
+}
+
+export async function nativePostJson<T>(url: string, body: unknown, timeoutMs = 8000): Promise<T | null> {
+  try {
+    if (!Capacitor.isNativePlatform()) return null;
+    return (await nativeRequestJson(url, 'POST', body, timeoutMs)) as T | null;
+  } catch { return null; }
 }

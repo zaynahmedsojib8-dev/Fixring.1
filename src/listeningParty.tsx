@@ -186,8 +186,6 @@ export function ListeningPartyView({
         time: nowClock(),
         kind: 'system',
       },
-      { id: 'msg-1', sender: 'Arian', text: 'Room code received! The sync is butter smooth here.', time: nowClock(), kind: 'chat' },
-      { id: 'msg-2', sender: 'Nadia', text: 'Drop song requests in the shared queue — the host plays them for everyone.', time: nowClock(), kind: 'chat' },
     ];
   });
   const [members, setMembers] = useState<MemberInfo[]>([]);
@@ -278,7 +276,10 @@ export function ListeningPartyView({
   useEffect(() => () => { voiceManagerRef.current?.leave(); }, []);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'auto' });
+    // Scroll ONLY the chat box. scrollIntoView also scrolls the whole page,
+    // which yanked the party screen down on open and on every new message.
+    const box = chatEndRef.current?.parentElement;
+    if (box) box.scrollTop = box.scrollHeight;
   }, [messages.length]);
 
   // Always land at the top of the party page when entering — no scroll-hunting

@@ -1,6 +1,6 @@
 import { allFeaturedTracks, defaultCover, type Track } from './data';
 import { expandRegionalSearchTerm } from './catalogExtras';
-import { absoluteApiUrl, apiUrl } from './apiBase';
+import { absoluteApiUrl, apiUrl, nativeGetJson } from './apiBase';
 
 type ItunesSong = {
   trackId?: number;
@@ -119,7 +119,7 @@ const searchMemoryCache = new Map<string, Track[]>();
 
 /** Strict verifier: is `candidate` really the same song as the requested one? */
 export function isLikelySameSong(candidate: Track, target: { title: string; artist: string }): boolean {
-  const norm = (v: string) => v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+  const norm = (v: string) => v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\b(?:feat|ft|featuring)\b[\s\S]*$/, ' ').replace(/\s+/g, ' ').trim();
   const similarity = (a: string, b: string) => {
     const setA = new Set(a.split(' ').filter(Boolean));
     const wordsB = b.split(' ').filter(Boolean);
@@ -363,19 +363,29 @@ async function fetchFullMusicOnce(term: string, signal?: AbortSignal): Promise<T
     if (signal?.aborted) return [];
   }
 
-  // Client-side static hosting fallback for full-length 320kbps Saavn streams
-  try {
-    const fallbackRes = await fetch(
-      `https://saavn.dev/api/search/songs?query=${encodeURIComponent(term)}&limit=20`,
-      { signal },
-    );
-    if (!fallbackRes.ok) return [];
-    const json = (await fallbackRes.json()) as {
+  // Both public full-stream sources run IN PARALLEL and their results merge.
+  // (Previously a saavn.dev error returned [] instantly and the official
+  // JioSaavn fallback was never tried — one flaky source killed the hunt.)
+  // Native HTTP goes first on Android so CORS/origin blocks cannot stop it.
+  const merged: Track[] = [];
+  const seen = new Set<string>();
+  const pushAll = (list: Track[]) => {
+    for (const t of list) {
+      const key = t.previewUrl || t.id;
+      if (t.previewUrl && !seen.has(key)) { seen.add(key); merged.push(t); }
+    }
+  };
+  const decodeEntities = (v: unknown) => String(v ?? '')
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;|&apos;|&#x27;/g, "'")
+    .replace(/&amp;/g, '&');
+
+  const fromSaavnDev = async (): Promise<Track[]> => {
+    const url = `https://saavn.dev/api/search/songs?query=${encodeURIComponent(term)}&limit=20`;
+    type SaavnResp = {
       data?: {
         results?: {
-          id?: string;
-          name?: string;
-          duration?: number;
+          id?: string; name?: string; duration?: number;
           album?: { name?: string };
           artists?: { primary?: { name?: string }[] };
           image?: { url?: string }[];
@@ -383,6 +393,12 @@ async function fetchFullMusicOnce(term: string, signal?: AbortSignal): Promise<T
         }[];
       };
     };
+    let json: SaavnResp | null = await nativeGetJson<SaavnResp>(url, 7000);
+    if (!json) {
+      const res = await fetchWithTimeout(url, signal, 7000);
+      if (!res.ok) return [];
+      json = (await res.json().catch(() => null)) as SaavnResp | null;
+    }
     const list = json?.data?.results || [];
     return list
       .map((item): Track | null => {
@@ -392,22 +408,18 @@ async function fetchFullMusicOnce(term: string, signal?: AbortSignal): Promise<T
         const artistName = item.artists?.primary?.map((a) => a.name).filter(Boolean).join(', ') || 'Unknown Artist';
         return {
           id: `saavn-${item.id}`,
-          title: item.name.replace(/&quot;/g, '"').replace(/&amp;/g, '&'),
-          artist: artistName.replace(/&quot;/g, '"').replace(/&amp;/g, '&'),
-          album: (item.album?.name || item.name).replace(/&quot;/g, '"').replace(/&amp;/g, '&'),
+          title: decodeEntities(item.name),
+          artist: decodeEntities(artistName),
+          album: decodeEntities(item.album?.name || item.name),
           image: art,
           previewUrl: dl.url,
           duration: Number(item.duration) || 200,
         };
       })
       .filter((t): t is Track => Boolean(t));
-  } catch {
-    // Fall through to the official JioSaavn search below
-  }
+  };
 
-  // Official JioSaavn search fallback: direct media_url full streams,
-  // only trusted downstream after title/artist verification.
-  try {
+  const fromOfficialSaavn = async (): Promise<Track[]> => {
     const params = new URLSearchParams({
       __call: 'search.getResults',
       q: term,
@@ -415,35 +427,39 @@ async function fetchFullMusicOnce(term: string, signal?: AbortSignal): Promise<T
       _marker: '0',
       api_version: '6',
     });
-    const res = await fetch(`https://www.jiosaavn.com/api.php?${params}`, { signal });
-    if (!res.ok) return [];
-    const json = (await res.json()) as { results?: Record<string, unknown>[] };
-    const decode = (v: unknown) => String(v ?? '')
-      .replace(/&quot;/g, '"')
-      .replace(/&#039;|&apos;|&#x27;/g, "'")
-      .replace(/&amp;/g, '&');
-    return (json.results || [])
+    const url = `https://www.jiosaavn.com/api.php?${params.toString()}`;
+    type OfficialResp = { results?: Record<string, unknown>[] };
+    let json: OfficialResp | null = await nativeGetJson<OfficialResp>(url, 7000);
+    if (!json) {
+      const res = await fetchWithTimeout(url, signal, 7000);
+      if (!res.ok) return [];
+      json = (await res.json().catch(() => null)) as OfficialResp | null;
+    }
+    return (json?.results || [])
       .map((item): Track | null => {
-        const url = typeof item.media_url === 'string' ? item.media_url : '';
-        const title = decode(item.title || item.name);
-        if (!url.startsWith('http') || !title) return null;
-        const artist = decode(item.primary_artists || item.singers || item.subtitle) || 'Unknown Artist';
-        const image = decode(item.image).replace(/150x150/g, '500x500');
+        const url2 = typeof item.media_url === 'string' ? item.media_url : '';
+        const title = decodeEntities(item.title || item.name);
+        if (!url2.startsWith('http') || !title) return null;
+        const artist = decodeEntities(item.primary_artists || item.singers || item.subtitle) || 'Unknown Artist';
+        const image = decodeEntities(item.image).replace(/150x150/g, '500x500');
         const songId = String(item.id || '');
         return {
           id: songId ? `saavn-${songId}` : `saavn-${albumFallbackKey(title, artist)}`,
           title,
           artist,
-          album: decode(item.album),
+          album: decodeEntities(item.album),
           image: image || defaultCover,
-          previewUrl: url,
+          previewUrl: url2,
           duration: Number(item.duration) || undefined,
         };
       })
       .filter((song): song is Track => Boolean(song));
-  } catch {
-    return [];
-  }
+  };
+
+  const [devResult, officialResult] = await Promise.allSettled([fromSaavnDev(), fromOfficialSaavn()]);
+  if (devResult.status === 'fulfilled') pushAll(devResult.value);
+  if (officialResult.status === 'fulfilled') pushAll(officialResult.value);
+  return merged;
 }
 
 function albumFallbackKey(title: string, artist: string): string {
@@ -669,7 +685,7 @@ export async function resolveFullTrackStream(
   // back an unverified result plays somebody else's song under this
   // song's title/artwork.
   const queries = [...new Set(
-    [`${track.title} ${track.artist}`, track.title, `${track.artist} ${track.title}`]
+    [`${track.title} ${track.artist}`, track.title, `${track.artist} ${track.title}`, `${cleanFileTitle(track.title)} ${track.artist}`, `${cleanFileTitle(track.title)} ${cleanFileTitle(track.artist)}`]
       .map((q) => q.trim())
       .filter(Boolean),
   )];

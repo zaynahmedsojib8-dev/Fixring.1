@@ -27,6 +27,11 @@ const config: CapacitorConfig = {
       androidScaleType: 'CENTER_CROP',
       showSpinner: false,
     },
+    CapacitorHttp: {
+      // Native HTTP for public APIs (YouTube/Saavn search): bypasses WebView
+      // CORS/origin blocks inside the APK. fetch() fallback stays in code.
+      enabled: true,
+    },
     StatusBar: {
       style: 'DARK',
       backgroundColor: '#0b0709',
