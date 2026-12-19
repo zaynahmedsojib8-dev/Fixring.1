@@ -135,7 +135,7 @@
   <section class="panel" aria-label="Server connection">
     <h2>Server Connection</h2>
     <label class="field">
-      <span class="field-label">Server URL</span>
+      <span class="field-label">API Server URL</span>
       <input id="server" type="url" inputMode="url" autoCapitalize="off" spellCheck="false" placeholder="https://your-site.netlify.app">
       <small class="hint">Apnar Netlify site-er URL — jekhane Zynx backend deploy kora ache.</small>
     </label>
@@ -147,6 +147,7 @@
     <div class="row-btns">
       <button id="loadBtn" class="primary" type="button">Load Users</button>
     </div>
+    <small class="hint">Ki bosaben? 1) API Server URL — apnar Netlify site, agei bosano ache. 2) ADMIN_KEY — Netlify env-te je key bosiyechen. 3) Load Users chapen.</small>
     <p id="msg" class="msg" role="status"></p>
   </section>
 
@@ -186,10 +187,11 @@
   var users = [];
   var loaded = false;
 
+  var DEFAULT_SERVER = 'https://legendary-scone-c9f1ca.netlify.app';
   try {
-    serverInput.value = localStorage.getItem(LS_SERVER) || '';
+    serverInput.value = localStorage.getItem(LS_SERVER) || DEFAULT_SERVER;
     keyInput.value = localStorage.getItem(LS_KEY) || '';
-  } catch (e) { /* storage unavailable */ }
+  } catch (e) { serverInput.value = DEFAULT_SERVER; /* storage unavailable */ }
 
   function saveSettings() {
     try {
@@ -299,6 +301,8 @@
     fetch(base + '/.netlify/functions/auth-admin', {
       headers: { 'X-Admin-Key': key, 'Accept': 'application/json' }
     }).then(function (res) {
+      var ct = (res.headers && res.headers.get('content-type')) || '';
+      if (ct.indexOf('text/html') !== -1) { setMsg('Eta API server na, onno page asche. API Server URL te sudhu site domain bosan (seshe /api lagaben na) — jemon https://legendary-scone-c9f1ca.netlify.app'); return; }
       return res.json().catch(function () { return {}; }).then(function (data) {
         if (res.status === 401) { setMsg('ADMIN_KEY vul — thik key bosan.'); return; }
         if (res.status === 503) { setMsg(data.message || 'Server-e ADMIN_KEY setup nai (Netlify env check koren).'); return; }
@@ -309,7 +313,7 @@
         setMsg(users.length + ' jon user database-e ache', true);
       });
     }).catch(function () {
-      setMsg('Server-e connect holo na. Server URL ar internet check koren.');
+      setMsg('Server-e connect holo na. API Server URL thik ache to? https:// diye suru hote hobe, ar internet on ache to check koren.');
     }).then(function () {
       loadBtn.disabled = false;
     });
