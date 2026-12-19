@@ -1,0 +1,19 @@
+{
+  "name": "Midnight Groups Music",
+  "short_name": "Midnight Groups",
+  "description": "Always-on online & offline music player with live search, lossless playback, and word-by-word synced lyrics.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b0709",
+  "theme_color": "#0b0709",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/brand/midnight-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

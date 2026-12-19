@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" fill="none">
+  <defs>
+    <linearGradient id="cov-bg" x1="0" y1="0" x2="600" y2="600" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4e1222"/>
+      <stop offset="0.5" stop-color="#220810"/>
+      <stop offset="1" stop-color="#0d0407"/>
+    </linearGradient>
+    <radialGradient id="cov-glow" cx="0" cy="0" r="1" gradientTransform="translate(300 260) rotate(90) scale(240)" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#e33554" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#e33554" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="cov-disc" x1="140" y1="140" x2="460" y2="460" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff8fa0"/>
+      <stop offset="0.5" stop-color="#c92a46"/>
+      <stop offset="1" stop-color="#5c1020"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="600" fill="url(#cov-bg)"/>
+  <rect width="600" height="600" fill="url(#cov-glow)"/>
+  <circle cx="300" cy="300" r="176" fill="#14060a" stroke="url(#cov-disc)" stroke-width="6"/>
+  <circle cx="300" cy="300" r="134" stroke="#ff9aa8" stroke-opacity="0.18" stroke-width="2"/>
+  <circle cx="300" cy="300" r="96" stroke="#ff9aa8" stroke-opacity="0.18" stroke-width="2"/>
+  <circle cx="300" cy="300" r="52" fill="url(#cov-disc)"/>
+  <circle cx="300" cy="300" r="16" fill="#14060a"/>
+</svg>

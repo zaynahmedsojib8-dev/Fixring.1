@@ -1,0 +1,3 @@
+/api/fullmusic/*  /.netlify/functions/fullmusic/:splat  200
+/api/spotify/*    /.netlify/functions/spotify/:splat    200
+/*                /index.html                           200

@@ -1,0 +1,12 @@
+node_modules/
+.browser-cache/
+reference*
+*.log
+.env
+site-tmp/
+
+# Android signing secrets — never commit (see ANDROID.md)
+android/keystore.properties
+*.keystore
+*.jks
+!resources/*.png
