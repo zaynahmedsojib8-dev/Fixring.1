@@ -269,6 +269,9 @@ export function ListeningPartyView({
       nicknameRef.current = name;
       setUnlocked(true);
       setGateError('');
+      // Remember this session joined, or the login gate reappears on every
+      // Party visit (the glitch returning users kept seeing).
+      try { sessionStorage.setItem(`mg-joined-${roomCode}`, '1'); sessionStorage.setItem('mg-last-room', roomCode); } catch { /* ignore */ }
       setShowGate(false);
     });
   };
@@ -963,6 +966,7 @@ export function ListeningPartyView({
                       nicknameRef.current = chosen;
                       setUnlocked(true);
                       setGateError('');
+                      try { sessionStorage.setItem(`mg-joined-${roomCode}`, '1'); sessionStorage.setItem('mg-last-room', roomCode); } catch { /* ignore */ }
                       setShowGate(false);
                       onToast(`Logged in as ${chosen} — your name now shows in the member list.`);
                     });

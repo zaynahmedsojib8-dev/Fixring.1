@@ -4411,3 +4411,12 @@ button, a, input, select, textarea, label, [role="button"] { touch-action: manip
 .party-conn-pill { min-width: 174px; justify-content: center; }
 .party-listeners-row { min-height: 42px; }
 .party-role-chip { min-height: 28px; }
+
+/* ---- Party glitch containment ---- */
+.party-code-gate-overlay { overscroll-behavior: contain; }
+.party-chat-messages { scroll-behavior: auto !important; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.party-page { overflow-x: hidden; }
+@media (max-width: 767px) {
+  .party-chat-card { height: 460px; }
+  .party-hero { padding: 16px; }
+}

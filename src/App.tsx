@@ -17,7 +17,7 @@ import {
 import {
   fetchArtistBioOnline, generateShareCardImage, getArtistProfile,
 } from './catalogExtras';
-import { cacheVideoId, findYouTubeMatch, findYouTubeMatchCandidates, getCachedVideoId, registerImageFallback, spotifySearch, takeImageFallback } from './spotifyApi';
+import { cacheVideoId, findYouTubeMatch, findYouTubeMatchCandidates, getCachedVideoId, registerImageFallback, resolveDirectAudioStream, spotifySearch, takeImageFallback } from './spotifyApi';
 import { getYouTubeController } from './youtubePlayer';
 import { applyAudioFx, fxOutputIsSilent, isFxRoutableUrl, EQ_BAND_LABELS, EQ_PRESETS, type EqBands } from './audioFx';
 import { avatarColorFor, clearProfile, guestName, hasSeenLoginV2, hashPin, loadProfile, markLoginSeenV2, saveProfile, verifyPin, type PartyProfile } from './profile';
@@ -2700,6 +2700,30 @@ export default function App() {
       }
       const ytSeekTarget = pendingSeekRef.current && pendingSeekRef.current > 0.5 ? pendingSeekRef.current : 0;
       pendingSeekRef.current = null;
+      const directSpot = await resolveDirectAudioStream(candidateIds.slice(0, 3)).catch(() => null);
+      if (request !== requestRef.current) return;
+      if (directSpot?.url) {
+        cacheVideoId(track.spotifyId || `${track.title}::${track.artist}`, directSpot.videoId);
+        const playable: Track = {
+          ...displayTrack,
+          image: (displayTrack.image && displayTrack.image !== defaultCover ? displayTrack.image : `https://i.ytimg.com/vi/${directSpot.videoId}/hqdefault.jpg`),
+          previewUrl: directSpot.url,
+          source: 'youtube',
+          youtubeId: directSpot.videoId,
+          spotifyId: track.spotifyId || track.id.replace(/^sp-/, ''),
+        };
+        setActiveTrack(playable);
+        setEngineMode('html5');
+        engineModeRef.current = 'html5';
+        setSourceInfo({ kind: 'preview', lossless: false });
+        if (localUrlRef.current) { URL.revokeObjectURL(localUrlRef.current); localUrlRef.current = null; }
+        if (ytSeekTarget > 0) pendingSeekRef.current = ytSeekTarget;
+        setAudioSrc(directSpot.url);
+        setResolving(false);
+        setPlaying(true);
+        remember(playable);
+        return;
+      }
       for (const videoId of candidateIds.slice(0, 4)) {
         const ytThumb = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
         const playable: Track = {
@@ -2779,6 +2803,30 @@ export default function App() {
         for (const cand of ytCandidates) pushYtId(cand.videoId);
         const ytSeekTarget = pendingSeekRef.current && pendingSeekRef.current > 0.5 ? pendingSeekRef.current : 0;
         pendingSeekRef.current = null;
+        const directUni = await resolveDirectAudioStream(ytIds.slice(0, 3)).catch(() => null);
+        if (request !== requestRef.current) return;
+        if (directUni?.url) {
+          cacheVideoId(displayTrack.spotifyId || `${displayTrack.title}::${displayTrack.artist}`, directUni.videoId);
+          const playable: Track = {
+            ...displayTrack,
+            image: (displayTrack.image && displayTrack.image !== defaultCover ? displayTrack.image : `https://i.ytimg.com/vi/${directUni.videoId}/hqdefault.jpg`),
+            previewUrl: directUni.url,
+            source: 'youtube',
+            youtubeId: directUni.videoId,
+            spotifyId: displayTrack.spotifyId || displayTrack.id.replace(/^sp-/, ''),
+          };
+          setActiveTrack(playable);
+          setEngineMode('html5');
+          engineModeRef.current = 'html5';
+          setSourceInfo({ kind: 'preview', lossless: false });
+          if (localUrlRef.current) { URL.revokeObjectURL(localUrlRef.current); localUrlRef.current = null; }
+          if (ytSeekTarget > 0) pendingSeekRef.current = ytSeekTarget;
+          setAudioSrc(directUni.url);
+          setResolving(false);
+          setPlaying(true);
+          remember(playable);
+          return;
+        }
         for (const ytVideoId of ytIds.slice(0, 4)) {
           const ytThumb = `https://i.ytimg.com/vi/${ytVideoId}/hqdefault.jpg`;
           const playable: Track = {

@@ -381,6 +381,95 @@ export async function findYouTubeMatch(track: Track, signal?: AbortSignal): Prom
   return remote;
 }
 
+export type DirectAudioStream = { url: string; videoId: string };
+
+const PIPED_STREAM_INSTANCES = [
+  'https://pipedapi.adminforge.de',
+  'https://pipedapi.reallyaweso.me',
+  'https://api.piped.private.coffee',
+  'https://pipedapi.drg.li',
+];
+const INVIDIOUS_STREAM_INSTANCES = [
+  'https://inv.nadeko.net',
+  'https://invidious.nerdvpn.de',
+  'https://inv.tux.pizza',
+  'https://invidious.private.coffee',
+];
+
+function pickAudioUrl(formats: Record<string, unknown>[] | undefined, mimeKeys: string[], preferMp4: boolean): string | null {
+  let best: { url: string; score: number } | null = null;
+  for (const f of formats || []) {
+    const url = String(f.url || '');
+    if (!url.startsWith('http')) continue;
+    const mime = mimeKeys.map((k) => String(f[k] || '')).join(' ');
+    if (mime && !/audio/i.test(mime)) continue;
+    const bitrate = Number(f.bitrate || 0);
+    let score = Number.isFinite(bitrate) ? bitrate : 0;
+    if (preferMp4 && /mp4/i.test(mime)) score += 500000;
+    if (!best || score > best.score) best = { url, score };
+  }
+  return best?.url || null;
+}
+
+async function getJsonAny(url: string, timeoutMs = 6000): Promise<unknown> {
+  const native = await nativeGetJson<unknown>(url, timeoutMs);
+  if (native) return native;
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs + 1000);
+    const res = await fetch(url, { signal: controller.signal });
+    window.clearTimeout(timer);
+    if (!res.ok) return null;
+    return (await res.json().catch(() => null)) as unknown;
+  } catch { return null; }
+}
+
+/**
+ * Resolve a DIRECT audio-file URL for a YouTube video via Piped/Invidious
+ * mirrors. This plays in a plain <audio> element, so YouTube's embed
+ * restrictions (which silently kill the IFrame player for many label
+ * videos) cannot block playback. First success across instances wins.
+ */
+export async function resolveDirectAudioStream(videoIds: string[]): Promise<DirectAudioStream | null> {
+  const ids = [...new Set(videoIds.filter(Boolean))].slice(0, 3);
+  if (!ids.length) return null;
+  const attempts: Promise<DirectAudioStream | null>[] = [];
+  for (const id of ids) {
+    for (const base of PIPED_STREAM_INSTANCES) {
+      attempts.push((async () => {
+        const json = await getJsonAny(`${base}/streams/${id}`, 6000);
+        const streams = (json as { audioStreams?: Record<string, unknown>[] } | null)?.audioStreams;
+        const url = pickAudioUrl(streams, ['mimeType', 'type'], true);
+        return url ? { url, videoId: id } : null;
+      })());
+    }
+    for (const base of INVIDIOUS_STREAM_INSTANCES) {
+      attempts.push((async () => {
+        const json = await getJsonAny(`${base}/api/v1/videos/${id}?fields=adaptiveFormats`, 6000);
+        const formats = (json as { adaptiveFormats?: Record<string, unknown>[] } | null)?.adaptiveFormats;
+        const url = pickAudioUrl(formats, ['type', 'mimeType'], true);
+        return url ? { url, videoId: id } : null;
+      })());
+    }
+  }
+  return new Promise((resolve) => {
+    let pending = attempts.length;
+    let settled = false;
+    const timer = window.setTimeout(() => { if (!settled) { settled = true; resolve(null); } }, 9000);
+    const miss = () => {
+      pending -= 1;
+      if (!settled && pending <= 0) { settled = true; window.clearTimeout(timer); resolve(null); }
+    };
+    for (const p of attempts) {
+      p.then((v) => {
+        if (settled) return;
+        if (v) { settled = true; window.clearTimeout(timer); resolve(v); }
+        else miss();
+      }).catch(miss);
+    }
+  });
+}
+
 /** Resolve a playable full-length version of any Spotify-catalog track (YouTube match, cached). */
 export async function resolvePlayableTrack(track: Track, signal?: AbortSignal): Promise<Track | null> {
   const match = await findYouTubeMatch(track, signal);
