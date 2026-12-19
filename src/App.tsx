@@ -17,7 +17,7 @@ import {
 import {
   fetchArtistBioOnline, generateShareCardImage, getArtistProfile,
 } from './catalogExtras';
-import { findYouTubeMatch, getCachedVideoId, registerImageFallback, spotifySearch, takeImageFallback } from './spotifyApi';
+import { cacheVideoId, findYouTubeMatch, findYouTubeMatchCandidates, getCachedVideoId, registerImageFallback, spotifySearch, takeImageFallback } from './spotifyApi';
 import { getYouTubeController } from './youtubePlayer';
 import { applyAudioFx, fxOutputIsSilent, isFxRoutableUrl, EQ_BAND_LABELS, EQ_PRESETS, type EqBands } from './audioFx';
 import { avatarColorFor, clearProfile, guestName, hasSeenLoginV2, hashPin, loadProfile, markLoginSeenV2, saveProfile, verifyPin, type PartyProfile } from './profile';
@@ -2686,13 +2686,21 @@ export default function App() {
           return;
         }
       }
-      let videoId = track.youtubeId || getCachedVideoId(track.spotifyId || `${track.title}::${track.artist}`);
-      if (!videoId) {
-        const match = await findYouTubeMatch(track).catch(() => null);
+      // Try candidates in rank order (own id, cached id, then fresh ranked
+      // search). Embed-blocked videos fail fast in yt.load(), so the next
+      // candidate gets its chance instead of dead-ending the playback.
+      const candidateIds: string[] = [];
+      const pushCandidate = (id?: string | null) => { if (id && !candidateIds.includes(id)) candidateIds.push(id); };
+      pushCandidate(track.youtubeId);
+      pushCandidate(getCachedVideoId(track.spotifyId || `${track.title}::${track.artist}`));
+      if (!track.youtubeId) {
+        const candidates = await findYouTubeMatchCandidates(track).catch(() => []);
         if (request !== requestRef.current) return;
-        videoId = match?.videoId || null;
+        for (const cand of candidates) pushCandidate(cand.videoId);
       }
-      if (videoId) {
+      const ytSeekTarget = pendingSeekRef.current && pendingSeekRef.current > 0.5 ? pendingSeekRef.current : 0;
+      pendingSeekRef.current = null;
+      for (const videoId of candidateIds.slice(0, 4)) {
         const ytThumb = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
         const playable: Track = {
           ...displayTrack,
@@ -2707,14 +2715,13 @@ export default function App() {
         engineModeRef.current = 'youtube';
         setSourceInfo({ kind: 'youtube', lossless: false });
         if (localUrlRef.current) { URL.revokeObjectURL(localUrlRef.current); localUrlRef.current = null; }
-        const seekTarget = pendingSeekRef.current && pendingSeekRef.current > 0.5 ? pendingSeekRef.current : 0;
-        pendingSeekRef.current = null;
         const yt = getYouTubeController();
-        const loaded = await yt.load(videoId, seekTarget);
+        const loaded = await yt.load(videoId, ytSeekTarget).catch(() => false);
         if (request !== requestRef.current) return;
         if (loaded) {
+          cacheVideoId(track.spotifyId || `${track.title}::${track.artist}`, videoId);
           setDuration(playable.duration || yt.getDuration() || 0);
-          if (seekTarget > 0) setCurrentTime(seekTarget);
+          if (ytSeekTarget > 0) setCurrentTime(ytSeekTarget);
           setResolving(false);
           setPlaying(true);
           remember(playable);
@@ -2764,11 +2771,15 @@ export default function App() {
       if (!streamUrl || !isFullLengthStream(streamUrl)) {
         // Universal safety net: full-length YouTube match (keyless search),
         // so every song can play in full even without a backend/Saavn hit.
-        const ytMatch = await findYouTubeMatch(displayTrack).catch(() => null);
+        const ytCandidates = await findYouTubeMatchCandidates(displayTrack).catch(() => []);
         if (request !== requestRef.current) return;
-        const ytVideoId = ytMatch?.videoId
-          || getCachedVideoId(displayTrack.spotifyId || `${displayTrack.title}::${displayTrack.artist}`);
-        if (ytVideoId) {
+        const ytIds: string[] = [];
+        const pushYtId = (id?: string | null) => { if (id && !ytIds.includes(id)) ytIds.push(id); };
+        pushYtId(getCachedVideoId(displayTrack.spotifyId || `${displayTrack.title}::${displayTrack.artist}`));
+        for (const cand of ytCandidates) pushYtId(cand.videoId);
+        const ytSeekTarget = pendingSeekRef.current && pendingSeekRef.current > 0.5 ? pendingSeekRef.current : 0;
+        pendingSeekRef.current = null;
+        for (const ytVideoId of ytIds.slice(0, 4)) {
           const ytThumb = `https://i.ytimg.com/vi/${ytVideoId}/hqdefault.jpg`;
           const playable: Track = {
             ...displayTrack,
@@ -2782,14 +2793,13 @@ export default function App() {
           engineModeRef.current = 'youtube';
           setSourceInfo({ kind: 'youtube', lossless: false });
           if (localUrlRef.current) { URL.revokeObjectURL(localUrlRef.current); localUrlRef.current = null; }
-          const seekTarget = pendingSeekRef.current && pendingSeekRef.current > 0.5 ? pendingSeekRef.current : 0;
-          pendingSeekRef.current = null;
           const yt = getYouTubeController();
-          const loaded = await yt.load(ytVideoId, seekTarget);
+          const loaded = await yt.load(ytVideoId, ytSeekTarget).catch(() => false);
           if (request !== requestRef.current) return;
           if (loaded) {
+            cacheVideoId(displayTrack.spotifyId || `${displayTrack.title}::${displayTrack.artist}`, ytVideoId);
             setDuration(playable.duration || yt.getDuration() || 0);
-            if (seekTarget > 0) setCurrentTime(seekTarget);
+            if (ytSeekTarget > 0) setCurrentTime(ytSeekTarget);
             setResolving(false);
             setPlaying(true);
             remember(playable);

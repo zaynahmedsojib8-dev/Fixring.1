@@ -36,7 +36,10 @@ export function loadYouTubeApi(): Promise<YTNamespace | null> {
   if (apiLoader) return apiLoader;
 
   apiLoader = new Promise((resolve) => {
-    const finish = () => resolve(window.YT?.Player ? window.YT! : null);
+    const finish = () => {
+      if (!window.YT?.Player) apiLoader = null; // allow a later retry
+      resolve(window.YT?.Player ? window.YT! : null);
+    };
     const previous = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => {
       previous?.();
@@ -63,6 +66,7 @@ export class YouTubeController {
   private hostId: string;
   private events: YouTubeControllerEvents = {};
   private ready = false;
+  private loadFailed = false;
 
   constructor(hostId: string) {
     this.hostId = hostId;
@@ -94,6 +98,7 @@ export class YouTubeController {
           iv_load_policy: 3,
         },
         events: {
+          onError: () => { this.loadFailed = true; },
           onReady: () => resolve(),
           onStateChange: (event: { data: number }) => {
             const state = event.data;
@@ -117,16 +122,21 @@ export class YouTubeController {
   async load(videoId: string, startSeconds = 0): Promise<boolean> {
     const ok = await this.ensureReady();
     if (!ok || !this.player) return false;
+    this.loadFailed = false;
     this.player.loadVideoById({ videoId, startSeconds: Math.max(0, startSeconds) });
-    const poll = window.setInterval(() => {
-      const dur = this.player?.getDuration?.() || 0;
-      if (dur > 0) {
-        this.events.onDuration?.(dur);
-        window.clearInterval(poll);
-      }
-    }, 400);
-    window.setTimeout(() => window.clearInterval(poll), 8000);
-    return true;
+    // Unembeddable / geo-blocked videos fire onError quickly; playable ones
+    // report a duration. Only claim success on real progress (or no error
+    // signal inside the window) so callers can try the next candidate
+    // instead of dead-ending on a silent player.
+    const startedAt = Date.now();
+    return new Promise<boolean>((resolve) => {
+      const poll = window.setInterval(() => {
+        if (this.loadFailed) { window.clearInterval(poll); resolve(false); return; }
+        const dur = this.player?.getDuration?.() || 0;
+        if (dur > 0) { this.events.onDuration?.(dur); window.clearInterval(poll); resolve(true); return; }
+        if (Date.now() - startedAt > 3000) { window.clearInterval(poll); resolve(true); }
+      }, 250);
+    });
   }
 
   play() {

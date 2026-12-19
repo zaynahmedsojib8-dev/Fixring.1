@@ -1,5 +1,5 @@
 import type { Track } from './data';
-import { apiUrl, nativePostJson } from './apiBase';
+import { apiUrl, nativeGetJson, nativePostJson } from './apiBase';
 
 export type SpotifyArtist = {
   id: string;
@@ -178,11 +178,13 @@ function parseInnertubeVideos(json: unknown): InnertubeVideo[] {
   const collect = (items: unknown[] | undefined) => {
     if (!Array.isArray(items)) return;
     for (const item of items) {
-      const v = (item as { videoRenderer?: Record<string, unknown> } | undefined)?.videoRenderer;
+      const v = (item as { videoRenderer?: Record<string, unknown>; compactVideoRenderer?: Record<string, unknown> } | undefined)?.videoRenderer
+        || (item as { compactVideoRenderer?: Record<string, unknown> } | undefined)?.compactVideoRenderer;
       if (!v || typeof v.videoId !== 'string') continue;
       const title = runsText((v.title as { runs?: unknown } | undefined)?.runs);
       const channel = runsText((v.longBylineText as { runs?: unknown } | undefined)?.runs)
-        || runsText((v.ownerText as { runs?: unknown } | undefined)?.runs);
+        || runsText((v.ownerText as { runs?: unknown } | undefined)?.runs)
+        || runsText((v.shortBylineText as { runs?: unknown } | undefined)?.runs);
       let durationSec: number | undefined;
       const lenText = (v.lengthText as { simpleText?: unknown } | undefined)?.simpleText;
       if (typeof lenText === 'string' && lenText) {
@@ -190,6 +192,10 @@ function parseInnertubeVideos(json: unknown): InnertubeVideo[] {
         if (parts.length > 0 && parts.every((n) => Number.isFinite(n))) {
           durationSec = parts.reduce((acc, n) => acc * 60 + n, 0);
         }
+      }
+      if (!durationSec && v.lengthSeconds) {
+        const n = Number(v.lengthSeconds);
+        if (Number.isFinite(n) && n > 0) durationSec = n;
       }
       if (title) out.push({ videoId: v.videoId, title, channel, durationSec });
     }
@@ -201,11 +207,11 @@ function parseInnertubeVideos(json: unknown): InnertubeVideo[] {
   return out;
 }
 
-function pickBestYouTubeVideo(candidates: InnertubeVideo[], track: Track): InnertubeVideo | null {
+function scoreYouTubeCandidates(candidates: InnertubeVideo[], track: Track): { video: InnertubeVideo; score: number }[] {
   const tTitle = ytNorm(track.title);
   const tArtist = ytNorm(track.artist || '');
-  if (!tTitle) return null;
-  let best: { video: InnertubeVideo; score: number } | null = null;
+  if (!tTitle) return [];
+  const scored: { video: InnertubeVideo; score: number }[] = [];
   for (const cand of candidates) {
     const cTitle = ytNorm(cand.title);
     const cChan = ytNorm(cand.channel);
@@ -226,9 +232,14 @@ function pickBestYouTubeVideo(candidates: InnertubeVideo[], track: Track): Inner
       else if (diff > Math.max(45, track.duration * 0.4)) score -= 3;
     }
     if (/live at|concert|reaction/i.test(cand.title) && !/live/i.test(track.title)) score -= 1.5;
-    if (!best || score > best.score) best = { video: cand, score };
+    scored.push({ video: cand, score });
   }
-  return best && best.score >= 3 ? best.video : null;
+  return scored.sort((a, b) => b.score - a.score);
+}
+
+function pickBestYouTubeVideo(candidates: InnertubeVideo[], track: Track): InnertubeVideo | null {
+  const scored = scoreYouTubeCandidates(candidates, track);
+  return scored[0] && scored[0].score >= 3 ? scored[0].video : null;
 }
 
 /**
@@ -236,29 +247,35 @@ function pickBestYouTubeVideo(candidates: InnertubeVideo[], track: Track): Inner
  * youtube.com itself uses). This is what makes full-length playback work
  * inside the APK where no backend / API key is configured.
  */
-async function findYouTubeMatchKeyless(track: Track, signal?: AbortSignal): Promise<YouTubeMatch | null> {
+async function findYouTubeMatchKeyless(track: Track, signal?: AbortSignal): Promise<InnertubeVideo[]> {
   const queries = [...new Set([
     `${track.title} ${track.artist}`.trim(),
     `${track.title} ${track.artist} official audio`.trim(),
     `${track.title} ${track.artist} audio`.trim(),
   ].filter(Boolean))];
-  const endpoint = 'https://www.youtube.com/youtubei/v1/search?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8';
-  const bodyFor = (query: string) => ({
+  const primary = queries[0] || `${track.title} ${track.artist}`.trim();
+  const webKey = 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8';
+  const androidKey = 'AIzaSyA8eiZmM1FaDVjRy-df2KTyQ_vz_yYM39w';
+  const webBody = (query: string) => ({
+    context: { client: { clientName: 'WEB', clientVersion: '2.20240726.09.00', hl: 'en', gl: 'US', utcOffsetMinutes: 0 } },
+    query,
+  });
+  const androidBody = (query: string) => ({
     context: {
       client: {
-        clientName: 'WEB',
-        clientVersion: '2.20240726.09.00',
-        hl: 'en',
-        gl: 'US',
-        utcOffsetMinutes: 0,
+        clientName: 'ANDROID', clientVersion: '19.09.37', deviceMake: 'Google', deviceModel: 'Pixel 6',
+        osVersion: '13', androidSdkVersion: 33, hl: 'en', gl: 'US', utcOffsetMinutes: 0,
       },
     },
     query,
+    params: 'EgIQAQ==',
   });
-  const searchOne = async (query: string): Promise<ReturnType<typeof parseInnertubeVideos>> => {
-    // Native HTTP first on Android: bypasses WebView CORS/origin blocks that
-    // silently killed the keyless search inside the APK.
-    const native = await nativePostJson<unknown>(endpoint, bodyFor(query), 6000);
+  const ua = 'Mozilla/5.0 (Linux; Android 13; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+  const searchInnertube = async (client: 'WEB' | 'ANDROID', query: string): Promise<InnertubeVideo[]> => {
+    const key = client === 'WEB' ? webKey : androidKey;
+    const endpoint = `https://www.youtube.com/youtubei/v1/search?key=${key}`;
+    const body = client === 'WEB' ? webBody(query) : androidBody(query);
+    const native = await nativePostJson<unknown>(endpoint, body, 6000, { 'X-Goog-Api-Key': key, 'User-Agent': ua });
     if (native) return parseInnertubeVideos(native);
     try {
       const controller = new AbortController();
@@ -267,8 +284,8 @@ async function findYouTubeMatchKeyless(track: Track, signal?: AbortSignal): Prom
       signal?.addEventListener('abort', onAbort, { once: true });
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(bodyFor(query)),
+        headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key, 'User-Agent': ua },
+        body: JSON.stringify(body),
         signal: controller.signal,
       });
       window.clearTimeout(timer);
@@ -279,12 +296,65 @@ async function findYouTubeMatchKeyless(track: Track, signal?: AbortSignal): Prom
       return [];
     }
   };
-  // All phrasings in parallel; candidates compete and the best-scoring wins.
-  const settled = await Promise.allSettled(queries.map(searchOne));
-  if (signal?.aborted) return null;
-  const all = settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
-  const best = pickBestYouTubeVideo(all, track);
-  return best ? { videoId: best.videoId, title: best.title, channel: best.channel } : null;
+  const fromPiped = async (base: string): Promise<InnertubeVideo[]> => {
+    const json = await nativeGetJson<{ items?: Record<string, unknown>[] }>(
+      `${base}/search?q=${encodeURIComponent(primary)}&filter=videos`, 5000,
+    );
+    const items = json?.items || [];
+    const out: InnertubeVideo[] = [];
+    for (const item of items) {
+      const rawUrl = String(item.url || '');
+      const videoId = rawUrl.includes('v=') ? rawUrl.split('v=')[1].split('&')[0] : '';
+      const title = String(item.title || '');
+      if (!videoId || !title) continue;
+      const dur = Number(item.duration);
+      out.push({ videoId, title, channel: String(item.uploaderName || ''), durationSec: Number.isFinite(dur) && dur > 0 ? dur : undefined });
+    }
+    return out;
+  };
+  const fromInvidious = async (base: string): Promise<InnertubeVideo[]> => {
+    const json = await nativeGetJson<Record<string, unknown>[]>(
+      `${base}/api/v1/search?q=${encodeURIComponent(primary)}&type=video`, 5000,
+    );
+    if (!Array.isArray(json)) return [];
+    const out: InnertubeVideo[] = [];
+    for (const item of json) {
+      const videoId = String(item.videoId || '');
+      const title = String(item.title || '');
+      if (!videoId || !title) continue;
+      const dur = Number(item.lengthSeconds);
+      out.push({ videoId, title, channel: String(item.author || ''), durationSec: Number.isFinite(dur) && dur > 0 ? dur : undefined });
+    }
+    return out;
+  };
+  // WEB + ANDROID clients (different result shapes, both parsed), extra
+  // phrasings on WEB, plus Piped/Invidious mirrors — all in parallel.
+  const attempts: Promise<InnertubeVideo[]>[] = [
+    searchInnertube('WEB', primary),
+    searchInnertube('ANDROID', primary),
+    fromPiped('https://pipedapi.adminforge.de'),
+    fromPiped('https://pipedapi.reallyaweso.me'),
+    fromInvidious('https://inv.nadeko.net'),
+  ];
+  for (const q of queries.slice(1)) attempts.push(searchInnertube('WEB', q));
+  const settled = await Promise.allSettled(attempts);
+  if (signal?.aborted) return [];
+  const all: InnertubeVideo[] = [];
+  for (const r of settled) if (r.status === 'fulfilled') all.push(...r.value);
+  return all;
+}
+
+async function scoredYouTubeCandidates(track: Track, signal?: AbortSignal): Promise<{ match: YouTubeMatch; score: number }[]> {
+  const all = await findYouTubeMatchKeyless(track, signal);
+  return scoreYouTubeCandidates(all, track)
+    .filter((s) => s.score >= 2)
+    .map((s) => ({ match: { videoId: s.video.videoId, title: s.video.title, channel: s.video.channel }, score: s.score }));
+}
+
+/** Ranked full-length YouTube candidates (best first) for embed-retry playback. */
+export async function findYouTubeMatchCandidates(track: Track, signal?: AbortSignal): Promise<YouTubeMatch[]> {
+  const scored = await scoredYouTubeCandidates(track, signal);
+  return scored.slice(0, 4).map((s) => s.match);
 }
 
 /** Find the full-length YouTube video for a track. Backend first (when
@@ -302,10 +372,11 @@ export async function findYouTubeMatch(track: Track, signal?: AbortSignal): Prom
     cacheVideoId(cacheKey, remote.videoId, remote.title || '');
     return remote;
   }
-  const local = await findYouTubeMatchKeyless(track, signal);
-  if (local?.videoId) {
-    cacheVideoId(cacheKey, local.videoId, local.title || '');
-    return local;
+  const scored = await scoredYouTubeCandidates(track, signal);
+  const best = scored[0];
+  if (best && best.score >= 3 && best.match.videoId) {
+    cacheVideoId(cacheKey, best.match.videoId, best.match.title || '');
+    return best.match;
   }
   return remote;
 }

@@ -42,11 +42,11 @@ export function absoluteApiUrl(url?: string | null): string | undefined {
  * (YouTube Innertube search, Saavn search) inside the APK. On web or on any
  * native failure these return null and callers fall back to fetch().
  */
-async function nativeRequestJson(url: string, method: 'GET' | 'POST', body: unknown, timeoutMs: number): Promise<unknown> {
+async function nativeRequestJson(url: string, method: 'GET' | 'POST', body: unknown, timeoutMs: number, extraHeaders: Record<string, string> = {}): Promise<unknown> {
   const resP = CapacitorHttp.request({
     url,
     method,
-    headers: { Accept: 'application/json', ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { Accept: 'application/json', ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}), ...extraHeaders },
     ...(method === 'POST' ? { data: JSON.stringify(body ?? {}) } : {}),
     connectTimeout: timeoutMs,
     readTimeout: timeoutMs,
@@ -69,9 +69,9 @@ export async function nativeGetJson<T>(url: string, timeoutMs = 8000): Promise<T
   } catch { return null; }
 }
 
-export async function nativePostJson<T>(url: string, body: unknown, timeoutMs = 8000): Promise<T | null> {
+export async function nativePostJson<T>(url: string, body: unknown, timeoutMs = 8000, extraHeaders: Record<string, string> = {}): Promise<T | null> {
   try {
     if (!Capacitor.isNativePlatform()) return null;
-    return (await nativeRequestJson(url, 'POST', body, timeoutMs)) as T | null;
+    return (await nativeRequestJson(url, 'POST', body, timeoutMs, extraHeaders)) as T | null;
   } catch { return null; }
 }
