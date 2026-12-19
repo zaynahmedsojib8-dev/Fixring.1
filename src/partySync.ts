@@ -9,7 +9,13 @@ export type PartyEvent =
   | { t: 'chat'; id: string; name: string; text: string; time: string }
   | { t: 'queue-add'; track: Track; name: string }
   | { t: 'reaction'; emoji: string; name: string }
-  | { t: 'request-sync'; name: string };
+  | { t: 'request-sync'; name: string }
+  | { t: 'voice-join'; name: string }
+  | { t: 'voice-leave'; name: string }
+  | { t: 'voice-offer'; to: string; sdp: string }
+  | { t: 'voice-answer'; to: string; sdp: string }
+  | { t: 'voice-ice'; to: string; candidate: string }
+  | { t: 'voice-state'; muted: boolean };
 
 export type PartyEnvelope = { senderId: string; ts: number; event: PartyEvent };
 
@@ -122,7 +128,7 @@ export class PartySyncBus {
   private scheduleRetry() {
     if (this.closed || this.retryTimer !== null) return;
     this.retryAttempts += 1;
-    const backoff = Math.min(15000, 1500 * Math.pow(1.7, Math.min(this.retryAttempts, 8)));
+    const backoff = Math.min(10000, 900 * Math.pow(1.7, Math.min(this.retryAttempts, 8)));
     const jitter = Math.random() * 900;
     this.retryTimer = window.setTimeout(() => {
       this.retryTimer = null;
@@ -149,7 +155,7 @@ export class PartySyncBus {
       if (ws.readyState !== WebSocket.OPEN) {
         try { ws.close(); } catch { /* ignore */ }
       }
-    }, 7000);
+    }, 4500);
 
     ws.onopen = () => {
       window.clearTimeout(failTimer);
@@ -281,7 +287,7 @@ export class PartyRestRelay {
     this.clientId = clientId;
   }
 
-  start(pollMs = 2500) {
+  start(pollMs = 1200) {
     void this.poll();
     this.timer = window.setInterval(() => void this.poll(), pollMs);
   }

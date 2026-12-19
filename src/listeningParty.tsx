@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Check, Copy, Crown, Headphones, KeyRound, Link2, LoaderCircle, Lock, LogIn,
-  MessageCircle, Music2, Pause, Play, Plus, Radio, RefreshCw, Search, Send,
+  MessageCircle, Mic, MicOff, Music2, Pause, PhoneOff, Play, Plus, Radio, RefreshCw, Search, Send,
   Sparkles, Unlock, Users, Volume2, Wifi, WifiOff, X,
 } from 'lucide-react';
 import { defaultCover, topHits, trending, type Track } from './data';
 import { searchSongs } from './api';
 import { LocalPartyRelay, PartyRestRelay, PartySyncBus, type PartyEvent, type PartyStatus } from './partySync';
+import { PartyVoiceManager, type VoicePeerInfo } from './partyVoice';
+import { avatarColorFor, guestName, hashPin, loadProfile, saveProfile, verifyPin, type PartyProfile } from './profile';
 
 type ChatMessage = {
   id: string;
@@ -123,7 +125,11 @@ export function ListeningPartyView({
     return raw ? decodeURIComponent(raw) : 'Midnight Lossless Lounge';
   });
   const [nickname, setNickname] = useState(() => {
-    try { return localStorage.getItem('midnight-party-nick') || (hasUrlRoom ? 'Friend' : 'Host'); } catch { return hasUrlRoom ? 'Friend' : 'Host'; }
+    try {
+      const savedProfile = loadProfile();
+      if (savedProfile?.name) return savedProfile.name;
+      return localStorage.getItem('midnight-party-nick') || (hasUrlRoom ? 'Friend' : 'Host');
+    } catch { return hasUrlRoom ? 'Friend' : 'Host'; }
   });
   const [role, setRole] = useState<'host' | 'listener'>(startsAsHost ? 'host' : 'listener');
 
@@ -139,9 +145,20 @@ export function ListeningPartyView({
   });
   const [gateCode, setGateCode] = useState('');
   const [gateName, setGateName] = useState(() => {
-    try { return localStorage.getItem('midnight-party-nick') || 'Friend'; } catch { return 'Friend'; }
+    try {
+      const savedProfile = loadProfile();
+      if (savedProfile?.name) return savedProfile.name;
+      return localStorage.getItem('midnight-party-nick') || 'Friend';
+    } catch { return 'Friend'; }
   });
   const [gateError, setGateError] = useState('');
+  const [profile, setProfile] = useState<PartyProfile | null>(() => loadProfile());
+  const [gatePin, setGatePin] = useState('');
+  const [unlocked, setUnlocked] = useState(() => { const saved = loadProfile(); return !saved?.hasPin; });
+  const [voicePeers, setVoicePeers] = useState<VoicePeerInfo[]>([]);
+  const [voiceJoined, setVoiceJoined] = useState(false);
+  const [voiceMuted, setVoiceMuted] = useState(false);
+  const [voicePresence, setVoicePresence] = useState<Record<string, { inVoice: boolean; muted: boolean }>>({});
   const [gateMode, setGateMode] = useState<'code' | 'welcome'>(hasUrlRoom ? 'code' : 'welcome');
   const [joining, setJoining] = useState(false);
 
@@ -184,6 +201,8 @@ export function ListeningPartyView({
   const scrubbingRef = useRef(false);
 
   const clientIdRef = useRef<string>(`c-${Math.random().toString(36).slice(2, 10)}`);
+  const announcedRef = useRef<Set<string>>(new Set());
+  const voiceManagerRef = useRef<PartyVoiceManager | null>(null);
   const busRef = useRef<PartySyncBus | null>(null);
   const relayRef = useRef<LocalPartyRelay | null>(null);
   const restRef = useRef<PartyRestRelay | null>(null);
@@ -212,7 +231,45 @@ export function ListeningPartyView({
 
   useEffect(() => {
     try { localStorage.setItem('midnight-party-nick', nickname); } catch { /* ignore */ }
+    setProfile((curr) => {
+      if (!curr || curr.name === nickname) return curr;
+      const next = { ...curr, name: nickname };
+      saveProfile(next);
+      return next;
+    });
   }, [nickname]);
+
+  const persistProfile = async (name: string, guest: boolean, pin: string): Promise<PartyProfile> => {
+    const clean = name.trim().slice(0, 24) || (guest ? guestName() : 'Friend');
+    const existing = loadProfile();
+    let pinHash = existing?.pinHash;
+    let hasPin = !!existing?.hasPin;
+    if (guest) {
+      pinHash = undefined;
+      hasPin = false;
+    } else if (pin.trim()) {
+      pinHash = await hashPin(pin);
+      hasPin = true;
+    }
+    const next: PartyProfile = { name: clean, guest, hasPin, pinHash, createdAt: existing?.createdAt || Date.now() };
+    saveProfile(next);
+    setProfile(next);
+    return next;
+  };
+
+  const continueAsGuest = () => {
+    const name = guestName();
+    setGateName(name);
+    void persistProfile(name, true, '').then(() => {
+      setNickname(name);
+      nicknameRef.current = name;
+      setUnlocked(true);
+      setGateError('');
+      setShowGate(false);
+    });
+  };
+
+  useEffect(() => () => { voiceManagerRef.current?.leave(); }, []);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -307,12 +364,17 @@ export function ListeningPartyView({
         if (event.role === 'host' && roleRef.current === 'host' && senderId !== clientIdRef.current) {
           setRole('listener');
         }
-        sysMsg(`${event.name} ${event.role === 'host' ? 'is hosting' : 'joined'} the room.`);
+        if (!announcedRef.current.has(senderId)) {
+          announcedRef.current.add(senderId);
+          sysMsg(`${event.name} ${event.role === 'host' ? 'is hosting' : 'joined'} the room.`);
+        }
         break;
       }
       case 'bye': {
         setMembers((curr) => curr.filter((m) => m.senderId !== senderId));
-        sysMsg(`${event.name} left the room.`);
+        if (announcedRef.current.delete(senderId)) {
+          sysMsg(`${event.name} left the room.`);
+        }
         break;
       }
       case 'host-claim': {
@@ -350,6 +412,27 @@ export function ListeningPartyView({
           time: nowClock(),
           kind: 'chat',
         }]);
+        break;
+      }
+      case 'voice-join': {
+        setVoicePresence((curr) => ({ ...curr, [senderId]: { inVoice: true, muted: false } }));
+        voiceManagerRef.current?.handleSignal(event, senderId);
+        break;
+      }
+      case 'voice-leave': {
+        setVoicePresence((curr) => ({ ...curr, [senderId]: { inVoice: false, muted: false } }));
+        voiceManagerRef.current?.handleSignal(event, senderId);
+        break;
+      }
+      case 'voice-offer':
+      case 'voice-answer':
+      case 'voice-ice': {
+        voiceManagerRef.current?.handleSignal(event, senderId);
+        break;
+      }
+      case 'voice-state': {
+        setVoicePresence((curr) => ({ ...curr, [senderId]: { inVoice: true, muted: event.muted } }));
+        voiceManagerRef.current?.handleSignal(event, senderId);
         break;
       }
       case 'request-sync': {
@@ -396,7 +479,7 @@ export function ListeningPartyView({
     relayRef.current = relay;
     restRef.current = rest;
     bus.start();
-    rest.start(1600);
+    rest.start(1200);
 
     const joinTimer = window.setTimeout(() => {
       broadcast({ t: 'hello', name: nicknameRef.current || 'Listener', role: roleRef.current });
@@ -416,7 +499,7 @@ export function ListeningPartyView({
         const fresh = curr.filter((m) => Date.now() - m.lastSeen < 45000);
         return fresh.length === curr.length ? curr : fresh;
       });
-    }, 18000);
+    }, 12000);
 
     const bye = () => broadcast({ t: 'bye', name: nicknameRef.current || 'Listener' });
     window.addEventListener('beforeunload', bye);
@@ -525,6 +608,7 @@ export function ListeningPartyView({
   };
 
   const enterRoomWithCode = async (rawCode: string, display: string, claimHost: boolean) => {
+    void persistProfile(display || nicknameRef.current || 'Friend', loadProfile()?.guest ?? false, '');
     const raw = rawCode.trim().toUpperCase();
     const normalized = normalizeRoomCode(raw);
     const digits = raw.replace(/\D/g, '');
@@ -674,6 +758,42 @@ export function ListeningPartyView({
     }]);
   };
 
+  const joinVoice = async () => {
+    if (!voiceManagerRef.current) {
+      const manager = new PartyVoiceManager(clientIdRef.current, (event) => broadcast(event));
+      manager.onPeers = (peers) => setVoicePeers(peers);
+      manager.onError = (message) => onToast(message);
+      voiceManagerRef.current = manager;
+    }
+    const manager = voiceManagerRef.current;
+    await manager.join(nicknameRef.current || 'You', [
+      { id: clientIdRef.current, name: nicknameRef.current || 'You' },
+      ...members.map((m) => ({ id: m.senderId, name: m.name })),
+    ]);
+    if (manager.joined) {
+      setVoiceJoined(true);
+      setVoiceMuted(manager.muted);
+      setVoicePresence((curr) => ({ ...curr, [clientIdRef.current]: { inVoice: true, muted: manager.muted } }));
+    }
+  };
+
+  const toggleVoiceMute = () => {
+    const manager = voiceManagerRef.current;
+    if (!manager?.joined) return;
+    const next = !voiceMuted;
+    manager.setMuted(next);
+    setVoiceMuted(next);
+    setVoicePresence((curr) => ({ ...curr, [clientIdRef.current]: { inVoice: true, muted: next } }));
+  };
+
+  const leaveVoice = () => {
+    voiceManagerRef.current?.leave();
+    setVoiceJoined(false);
+    setVoiceMuted(false);
+    setVoicePeers([]);
+    setVoicePresence((curr) => ({ ...curr, [clientIdRef.current]: { inVoice: false, muted: false } }));
+  };
+
   const handleAddTrackToParty = (track: Track) => {
     setPartyQueue((curr) => (curr.some((t) => t.id === track.id) ? curr : [...curr, track]));
     broadcast({ t: 'queue-add', track, name: nickname || 'Listener' });
@@ -788,6 +908,27 @@ export function ListeningPartyView({
                 </p>
 
                 <div className="party-gate-form">
+                  {profile?.hasPin && !unlocked ? (
+                    <form className="party-gate-form" onSubmit={(e) => { e.preventDefault(); void (async () => {
+                      const ok = await verifyPin(profile, gatePin);
+                      if (!ok) { setGateError('Wrong PIN — try again, or continue as guest below.'); return; }
+                      setUnlocked(true);
+                      setGateError('');
+                      setNickname(profile.name);
+                      nicknameRef.current = profile.name;
+                      setGateName(profile.name);
+                      setShowGate(false);
+                    })(); }}>
+                      <p className="party-gate-sub">Welcome back, <strong>{profile.name}</strong>. Enter your PIN to continue with this profile.</p>
+                      <label className="party-gate-field">
+                        <span>Your PIN</span>
+                        <input className="party-pin-input" inputMode="numeric" value={gatePin} maxLength={4} autoFocus placeholder="••••" onChange={(e) => { setGatePin(e.target.value.replace(/\D/g, '').slice(0, 4)); setGateError(''); }} />
+                      </label>
+                      {gateError && <p className="party-gate-error">{gateError}</p>}
+                      <button type="submit" className="pill-button accent-button party-gate-submit"><Unlock size={16} /> Unlock & Enter</button>
+                      <button type="button" className="pill-button outline-button party-gate-submit" onClick={continueAsGuest}><Users size={15} /> Continue as Guest instead</button>
+                    </form>
+                  ) : (<>
                   <label className="party-gate-field">
                     <span>Your name</span>
                     <input
@@ -798,9 +939,20 @@ export function ListeningPartyView({
                     />
                   </label>
 
+                  {!profile?.hasPin && (
+                    <label className="party-gate-field">
+                      <span>4-digit PIN (optional profile lock)</span>
+                      <input className="party-pin-input" inputMode="numeric" value={gatePin} maxLength={4} placeholder="Optional" onChange={(e) => setGatePin(e.target.value.replace(/\D/g, '').slice(0, 4))} />
+                    </label>
+                  )}
+                  <button type="button" className="pill-button outline-button party-gate-submit" onClick={continueAsGuest}>
+                    <Users size={15} /> Continue as Guest
+                  </button>
                   <button type="button" className="pill-button accent-button party-gate-submit" onClick={() => {
-                    setNickname(gateName || 'Host');
-                    nicknameRef.current = gateName || 'Host';
+                    const chosen = gateName.trim() || 'Host';
+                    setNickname(chosen);
+                    nicknameRef.current = chosen;
+                    void persistProfile(chosen, false, gatePin);
                     handleCreateRoom();
                   }}>
                     <Plus size={16} /> Create New Room &amp; Become Host
@@ -809,6 +961,7 @@ export function ListeningPartyView({
                   <form className="party-gate-form" onSubmit={(e) => {
                     e.preventDefault();
                     if (!gateCode.trim()) { setGateError('Enter your friend\'s Room Code.'); return; }
+                    void persistProfile(gateName.trim() || nicknameRef.current || 'Friend', false, gatePin);
                     void enterRoomWithCode(gateCode, gateName, false);
                   }}>
                     <label className="party-gate-field">
@@ -827,6 +980,7 @@ export function ListeningPartyView({
                       Join Friend&apos;s Room
                     </button>
                   </form>
+                  </>)}
                 </div>
               </>
             )}
@@ -932,6 +1086,36 @@ export function ListeningPartyView({
           <Sparkles size={14} /> {autoSync ? 'Auto-Sync On' : 'Auto-Sync Off'}
         </button>
       </div>
+
+      <div className="party-voice-bar">
+        {!voiceJoined ? (
+          <button type="button" className="pill-button accent-button small-pill" onClick={() => { void joinVoice(); }}>
+            <Mic size={15} /> Join Voice
+          </button>
+        ) : (
+          <>
+            <span className="party-voice-live"><span className="live-dot" /> Voice live{voicePeers.length > 1 ? ` · ${voicePeers.length - 1} other${voicePeers.length > 2 ? 's' : ''} here` : ''}</span>
+            <button type="button" className={`pill-button small-pill ${voiceMuted ? 'outline-button' : 'accent-button'}`} onClick={toggleVoiceMute}>
+              {voiceMuted ? <MicOff size={15} /> : <Mic size={15} />} {voiceMuted ? 'Unmute' : 'Mute'}
+            </button>
+            <button type="button" className="pill-button outline-button small-pill party-voice-leave" onClick={leaveVoice}>
+              <PhoneOff size={15} /> Leave Voice
+            </button>
+          </>
+        )}
+        <span className="party-voice-hint">Headphones recommended — কথা বলার সময় গানের echo কমে।</span>
+      </div>
+      {voiceJoined && voicePeers.length > 0 && (
+        <div className="party-voice-chips">
+          {voicePeers.map((peer) => (
+            <span key={peer.id} className={`party-voice-chip ${peer.speaking ? 'is-speaking' : ''} ${peer.muted ? 'is-muted' : ''}`}>
+              <span className="party-voice-chip-avatar" style={{ background: avatarColorFor(peer.name) }}>{(peer.name || 'U')[0].toUpperCase()}</span>
+              <span className="party-voice-chip-name">{peer.id === clientIdRef.current ? `${peer.name} (You)` : peer.name}</span>
+              {peer.muted ? <MicOff size={13} /> : <Mic size={13} />}
+            </span>
+          ))}
+        </div>
+      )}
 
       <div className="party-grid">
         <div className="party-left-col">
@@ -1109,6 +1293,24 @@ export function ListeningPartyView({
           <div className="shelf-heading">
             <div><h2><MessageCircle size={16} /> Live Room Chat</h2></div>
             <span className="connection-pill"><Users size={13} /> {roomCode} · Code {roomPin}</span>
+          </div>
+          <div className="party-members">
+            <div className="party-members-head"><Users size={13} /> In the room · {members.length + 1}</div>
+            {[{ senderId: clientIdRef.current, name: nickname || 'You', role: isHost ? 'host' as const : 'listener' as const }, ...members].map((m) => {
+              const speaking = voicePeers.some((peer) => peer.id === m.senderId && peer.speaking);
+              const presence = voicePresence[m.senderId];
+              const isSelf = m.senderId === clientIdRef.current;
+              return (
+                <div key={m.senderId} className={`party-member-row ${speaking ? 'is-speaking' : ''}`}>
+                  <span className={`party-member-avatar ${speaking ? 'is-speaking' : ''}`} style={{ background: avatarColorFor(m.name) }}>{(m.name || 'U')[0].toUpperCase()}</span>
+                  <span className="party-member-name">{m.name}{isSelf ? ' (You)' : ''}</span>
+                  {m.role === 'host' && <span className="party-member-host"><Crown size={11} /> Host</span>}
+                  {presence?.inVoice && (presence.muted
+                    ? <span className="party-member-mic is-muted"><MicOff size={13} /></span>
+                    : <span className="party-member-mic"><Mic size={13} /></span>)}
+                </div>
+              );
+            })}
           </div>
           <div className="party-chat-messages">
             {messages.map((m, idx) => {

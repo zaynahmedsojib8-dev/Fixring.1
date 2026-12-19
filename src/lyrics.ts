@@ -245,6 +245,17 @@ function cleanLyricArtist(raw: string): string {
 }
 
 export async function fetchLyrics(track: Track, signal: AbortSignal): Promise<LyricsData | null> {
+  // Hard deadline: LRCLIB/Octave requests can hang on slow networks, and
+  // without a timeout the lyrics UI spins forever. Combine the caller's
+  // signal with a 12s deadline for every fetch below.
+  const timeoutController = new AbortController();
+  window.setTimeout(() => timeoutController.abort(), 12000);
+  if (signal.aborted) {
+    timeoutController.abort();
+  } else {
+    signal.addEventListener('abort', () => timeoutController.abort(), { once: true });
+  }
+  signal = timeoutController.signal;
   const durationHint = track.duration && track.duration > 35 ? track.duration : 180;
   const cleanTitle = cleanLyricTitle(track.title) || track.title;
   const cleanArtist = cleanLyricArtist(track.artist) || track.artist;

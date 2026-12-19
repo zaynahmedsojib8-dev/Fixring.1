@@ -1962,6 +1962,29 @@ export default function App() {
   const [repeat, setRepeat] = useState<'off' | 'all' | 'one'>('off');
   const [queueOpen, setQueueOpen] = useState(false);
   const [nowOpen, setNowOpen] = useState(false);
+  const [nowClosing, setNowClosing] = useState(false);
+  const nowCloseTimerRef = useRef<number | null>(null);
+  const closeNowPlaying = () => {
+    setNowClosing(true);
+    if (nowCloseTimerRef.current) window.clearTimeout(nowCloseTimerRef.current);
+    nowCloseTimerRef.current = window.setTimeout(() => {
+      setNowOpen(false);
+      setNowClosing(false);
+      nowCloseTimerRef.current = null;
+    }, 220);
+  };
+  useEffect(() => {
+    if (nowOpen) {
+      setNowClosing(false);
+      if (nowCloseTimerRef.current) {
+        window.clearTimeout(nowCloseTimerRef.current);
+        nowCloseTimerRef.current = null;
+      }
+    }
+  }, [nowOpen]);
+  useEffect(() => () => {
+    if (nowCloseTimerRef.current) window.clearTimeout(nowCloseTimerRef.current);
+  }, []);
   const [createOpen, setCreateOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -2115,7 +2138,7 @@ export default function App() {
     setQueueOpen(false);
     setQualityOpen(false);
     setSpeedOpen(false);
-    setNowOpen(false);
+    closeNowPlaying();
     setLyricsStudioOpen(false);
   }, [location.pathname]);
   useEffect(() => {
@@ -3116,7 +3139,7 @@ export default function App() {
         setPlaying(false);
         setActiveTrack(null);
         setSourceInfo(null);
-        setNowOpen(false);
+        closeNowPlaying();
         setCurrentTime(0);
         if (localUrlRef.current) { URL.revokeObjectURL(localUrlRef.current); localUrlRef.current = null; }
         setQueueIndex(0);
@@ -3207,7 +3230,7 @@ export default function App() {
     if (!activeTrack || activeTrack.id !== track.id) {
       playTrack(track);
     }
-    setNowOpen(false);
+    closeNowPlaying();
     setLyricsStudioOpen(false);
     navigate('/lyrics');
   }
@@ -3547,7 +3570,7 @@ export default function App() {
   };
   const openFullScreenLyrics = () => {
     if (!activeTrack) playList(topHits);
-    setNowOpen(false);
+    closeNowPlaying();
     setLyricsStudioOpen(false);
     navigate('/lyrics');
   };
@@ -4138,7 +4161,7 @@ export default function App() {
       role="dialog"
       aria-modal="true"
       aria-label="Player"
-      onMouseDown={(e) => { if (e.target === e.currentTarget) setNowOpen(false); }}
+      onMouseDown={(e) => { if (e.target === e.currentTarget) closeNowPlaying(); }}
       style={{
         '--lyric-c1': coverPalette.c1,
         '--lyric-c2': coverPalette.c2,
@@ -4154,9 +4177,11 @@ export default function App() {
       <div
         className={`now-content ${lyricsOpen ? 'now-lyrics-mode' : ''}`}
         style={
-          nowSwipeY > 0
-            ? ({ transform: `translate3d(0, ${nowSwipeY}px, 0)`, opacity: Math.max(0.35, 1 - nowSwipeY / 320), transition: 'none' } as CSSProperties)
-            : undefined
+          nowClosing
+            ? ({ transform: 'translateY(28px) scale(.985)', opacity: 0, transition: 'transform .22s ease, opacity .22s ease' } as CSSProperties)
+            : nowSwipeY > 0
+              ? ({ transform: `translate3d(0, ${nowSwipeY}px, 0)`, opacity: Math.max(0.35, 1 - nowSwipeY / 320), transition: 'none' } as CSSProperties)
+              : undefined
         }
       >
         <div
@@ -4173,7 +4198,7 @@ export default function App() {
           onPointerUp={(e) => {
             if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
             if (nowSwipeY > 95) {
-              setNowOpen(false);
+              closeNowPlaying();
             }
             setNowSwipeY(0);
             nowSwipeStartRef.current = null;
@@ -4182,11 +4207,11 @@ export default function App() {
           <span className="now-swipe-pill" />
         </div>
         <div className="now-header">
-          <button className="np-circle-btn" type="button" title="Minimize to mini-player" aria-label="Minimize to mini-player" onClick={() => { setNowOpen(false); setEqOpen(false); }}>
+          <button className="np-circle-btn" type="button" title="Minimize to mini-player" aria-label="Minimize to mini-player" onClick={() => { closeNowPlaying(); setEqOpen(false); }}>
             <ChevronDown size={22} />
           </button>
           <span className="brand"><img src={logoUrl} alt="" /><span>Zynx Player</span></span>
-          {activeTrack ? <TrackMenu track={activeTrack} actions={actions} /> : <button className="icon-button" type="button" aria-label="Close" onClick={() => setNowOpen(false)}><X size={22} /></button>}
+          {activeTrack ? <TrackMenu track={activeTrack} actions={actions} /> : <button className="icon-button" type="button" aria-label="Close" onClick={() => closeNowPlaying()}><X size={22} /></button>}
         </div>
         {activeTrack ? <><div className="now-mode-switch" role="tablist" aria-label="View">
           <button type="button" role="tab" aria-selected={!lyricsOpen} className={!lyricsOpen ? 'selected' : ''} onClick={() => setLyricsOpen(false)}>Player</button>
