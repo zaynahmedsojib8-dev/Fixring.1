@@ -19,7 +19,7 @@ import {
 } from './catalogExtras';
 import { findYouTubeMatch, getCachedVideoId, registerImageFallback, spotifySearch, takeImageFallback } from './spotifyApi';
 import { getYouTubeController } from './youtubePlayer';
-import { applyAudioFx, isFxRoutableUrl, EQ_BAND_LABELS, EQ_PRESETS, type EqBands } from './audioFx';
+import { applyAudioFx, fxOutputIsSilent, isFxRoutableUrl, EQ_BAND_LABELS, EQ_PRESETS, type EqBands } from './audioFx';
 
 const LazyListeningParty = lazy(() => import('./listeningParty').then((m) => ({ default: m.ListeningPartyView })));
 const MemoPoster = memo(Poster);
@@ -1926,14 +1926,16 @@ export default function App() {
     } catch { /* defaults below */ }
     return [0, 0, 0, 0, 0];
   });
-  const [atmosOn, setAtmosOn] = useState<boolean>(() => {
-    try { return localStorage.getItem('zynx-atmos-v1') === '1'; } catch { return false; }
-  });
+  // Dolby Atmos-style widening is no longer exposed in the UI (replaced by
+  // the quality selector inside the EQ panel). Kept as a constant false so
+  // the FX engine signature stays unchanged.
+  const [atmosOn] = useState<boolean>(false);
   const [eqOpen, setEqOpen] = useState(false);
   const [eqPreset, setEqPreset] = useState('Custom');
   const [audioRoute, setAudioRoute] = useState<'direct' | 'fx'>('direct');
   const prevAudioSrcRef = useRef('');
   const fxUnavailableRef = useRef(false);
+  const fxCheckTimersRef = useRef<number[]>([]);
   const fxEnabled = atmosOn || eqBands.some((v) => Math.abs(v) > 0.01);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedTrackIds, setSelectedTrackIds] = useState<string[]>([]);
@@ -2022,9 +2024,6 @@ export default function App() {
   useEffect(() => {
     try { localStorage.setItem('zynx-eq-bands-v1', JSON.stringify(eqBands)); } catch { /* ignore */ }
   }, [eqBands]);
-  useEffect(() => {
-    try { localStorage.setItem('zynx-atmos-v1', atmosOn ? '1' : '0'); } catch { /* ignore */ }
-  }, [atmosOn]);
   useEffect(() => {
     if (audioRef.current) {
       audioRef.current.playbackRate = playbackRate;
@@ -2239,12 +2238,33 @@ export default function App() {
       setAudioRoute(desiredRoute);
       return;
     }
+    fxCheckTimersRef.current.forEach((t) => window.clearTimeout(t));
+    fxCheckTimersRef.current = [];
     if (desiredRoute === 'fx' && !applyAudioFx(audio, eqBands, atmosOn)) {
       // WebAudio routing unavailable here: stay on direct playback for good
       // (also prevents a remount loop between the two routes).
       fxUnavailableRef.current = true;
       setAudioRoute('direct');
       return;
+    }
+    if (desiredRoute === 'fx') {
+      // CORS-tainted streams route to digital silence (graph running,
+      // element advancing, all-zero samples). Detect that via the analyser
+      // and fall back to direct playback - keeping the position - instead
+      // of leaving the user with no sound after enabling EQ.
+      [1500, 3500].forEach((ms) => {
+        const timer = window.setTimeout(() => {
+          const el = audioRef.current;
+          if (el !== audio || el.paused || el.readyState < 3 || fxUnavailableRef.current) return;
+          if (fxOutputIsSilent(audio)) {
+            fxUnavailableRef.current = true;
+            if (audio.currentTime > 0.5) pendingSeekRef.current = audio.currentTime;
+            setAudioRoute('direct');
+            setToast('EQ not supported on this stream — playing direct');
+          }
+        }, ms);
+        fxCheckTimersRef.current.push(timer);
+      });
     }
     if (!audioSrc) { audio.pause(); return; }
     if (audio.src !== audioSrc) {
@@ -3335,7 +3355,26 @@ export default function App() {
       : 'Max · FLAC / 320';
   const equalizerPopover = (
     <div className="quality-popover eq-popover">
-      <strong>Equalizer · Dolby Atmos</strong>
+      <strong>Equalizer & Quality</strong>
+      <div className="eq-section-label">Audio quality</div>
+      <div className="eq-presets">
+        <button
+          type="button"
+          className={audioQuality === 'lossless' ? 'active' : ''}
+          onClick={() => { setAudioQuality('lossless'); setToast('Lossless (FLAC - up to 1411 kbps)'); }}
+        >Lossless</button>
+        <button
+          type="button"
+          className={audioQuality === 'high' ? 'active' : ''}
+          onClick={() => { setAudioQuality('high'); setToast('High (MP3 - 320 kbps)'); }}
+        >High · 320</button>
+        <button
+          type="button"
+          className={audioQuality === 'low' ? 'active' : ''}
+          onClick={() => { setAudioQuality('low'); setToast('Low (MP3 - 128 kbps)'); }}
+        >Low · 128</button>
+      </div>
+      <div className="eq-section-label">Equalizer</div>
       <div className="eq-presets">
         {Object.entries(EQ_PRESETS).map(([name, values]) => (
           <button
@@ -3364,23 +3403,10 @@ export default function App() {
       ))}
       <button
         type="button"
-        className={`eq-atmos-btn ${atmosOn ? 'active' : ''}`}
-        aria-pressed={atmosOn}
-        onClick={() => {
-          setAtmosOn(!atmosOn);
-          setToast(!atmosOn ? 'Dolby Atmos spatial on' : 'Dolby Atmos off');
-        }}
-      >
-        <Sparkles size={15} />
-        <span>Dolby Atmos<span className="eq-atmos-sub">spatial widening</span></span>
-        <b>{atmosOn ? 'ON' : 'OFF'}</b>
-      </button>
-      <button
-        type="button"
         className="eq-reset-btn"
-        onClick={() => { setEqBands([...EQ_PRESETS.Flat] as EqBands); setEqPreset('Flat'); setAtmosOn(false); }}
+        onClick={() => { setEqBands([...EQ_PRESETS.Flat] as EqBands); setEqPreset('Flat'); }}
       >Reset flat</button>
-      <p>EQ &amp; Atmos apply to local files and supported streams; YouTube and some streams play direct. Settings save automatically.</p>
+      <p>Quality applies when a song starts. EQ applies to downloaded songs and supported streams; YouTube songs play direct. Settings save automatically.</p>
     </div>
   );
   const sidebarIndex = path === '/search' || path.startsWith('/genre/') ? 1 : path === '/browse' ? 2 :
@@ -4031,8 +4057,8 @@ export default function App() {
         </div>
         <div className="popover-parent eq-parent">
           <button className={`icon-button ${fxEnabled ? 'control-active' : ''}`} type="button"
-            aria-label="Equalizer and Dolby Atmos" aria-expanded={eqOpen}
-            title={atmosOn ? 'Equalizer · Dolby Atmos on' : 'Equalizer · Dolby Atmos'}
+            aria-label="Equalizer and quality" aria-expanded={eqOpen}
+            title="Equalizer & Quality"
             onClick={() => { setEqOpen(!eqOpen); setQualityOpen(false); }}>
             <SlidersHorizontal size={18} />
           </button>
@@ -4249,9 +4275,9 @@ export default function App() {
                     <AudioLines size={15} /> {qualityLabel}
                   </button>
                   <div className="popover-parent eq-parent">
-                    <button type="button" className={`now-quality-badge ${fxEnabled ? 'control-active' : ''}`} aria-label="Equalizer and Dolby Atmos"
+                    <button type="button" className={`now-quality-badge ${fxEnabled ? 'control-active' : ''}`} aria-label="Equalizer and quality"
                       aria-expanded={eqOpen} onClick={() => { setEqOpen(!eqOpen); setQualityOpen(false); }}>
-                      <SlidersHorizontal size={14} /> EQ{atmosOn ? ' · Atmos' : ''}
+                      <SlidersHorizontal size={14} /> EQ
                     </button>
                     {eqOpen && equalizerPopover}
                   </div>

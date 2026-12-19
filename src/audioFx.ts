@@ -54,6 +54,7 @@ type FxGraph = {
   presence: BiquadFilterNode;
   widthGains: GainNode[];
   makeup: GainNode;
+  analyser: AnalyserNode;
 };
 
 const graphs = new WeakMap<HTMLAudioElement, FxGraph>();
@@ -106,8 +107,15 @@ function createGraph(element: HTMLAudioElement): FxGraph | null {
     const makeup = ctx.createGain();
     makeup.gain.value = 1;
 
+    // Analyser sits at the end of the chain (inaudible) so callers can
+    // detect CORS-tainted silence: for cross-origin media without CORS
+    // headers the routed output is pure digital zero while the element
+    // claims to be playing. See fxOutputIsSilent().
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+
     // Chain: source -> EQ bands -> presence -> [mono duplicate] -> widener
-    //        -> compressor -> makeup -> destination
+    //        -> compressor -> makeup -> analyser -> destination
     let head: AudioNode = source;
     for (const band of bands) {
       head.connect(band);
@@ -129,9 +137,10 @@ function createGraph(element: HTMLAudioElement): FxGraph | null {
     wideInput.connect(splitter);
     merger.connect(compressor);
     compressor.connect(makeup);
-    makeup.connect(ctx.destination);
+    makeup.connect(analyser);
+    analyser.connect(ctx.destination);
 
-    const graph: FxGraph = { ctx, bands, presence, widthGains: gains, makeup };
+    const graph: FxGraph = { ctx, bands, presence, widthGains: gains, makeup, analyser };
     graphs.set(element, graph);
     return graph;
   } catch {
@@ -171,4 +180,25 @@ export function applyAudioFx(element: HTMLAudioElement, bands: EqBands, atmos: b
 
   graph.makeup.gain.setTargetAtTime(atmos ? 1.12 : 1, now, 0.05);
   return true;
+}
+
+const silentScratch = new Float32Array(2048);
+
+/**
+ * True when the FX-routed output is (near-)digital silence while running.
+ * This is the signature of CORS-tainted media: the graph runs, the element
+ * advances, but the samples are all zero. Callers use this to fall back to
+ * direct playback instead of leaving the user with silent audio.
+ */
+export function fxOutputIsSilent(element: HTMLAudioElement): boolean {
+  const graph = graphs.get(element);
+  if (!graph || graph.ctx.state !== 'running') return false;
+  graph.analyser.getFloatTimeDomainData(silentScratch);
+  let sum = 0;
+  for (let i = 0; i < silentScratch.length; i += 1) {
+    const v = silentScratch[i];
+    sum += v * v;
+  }
+  const rms = Math.sqrt(sum / silentScratch.length);
+  return rms < 1e-4;
 }
