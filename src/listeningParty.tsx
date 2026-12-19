@@ -8,7 +8,7 @@ import { defaultCover, topHits, trending, type Track } from './data';
 import { searchSongs } from './api';
 import { LocalPartyRelay, PartyRestRelay, PartySyncBus, type PartyEvent, type PartyStatus } from './partySync';
 import { PartyVoiceManager, type VoicePeerInfo } from './partyVoice';
-import { avatarColorFor, guestName, hashPin, loadProfile, saveProfile, verifyPin, type PartyProfile } from './profile';
+import { avatarColorFor, clearProfile, guestName, hashPin, loadProfile, markLoginSeenV2, saveProfile, verifyPin, type PartyProfile } from './profile';
 
 type ChatMessage = {
   id: string;
@@ -136,8 +136,13 @@ export function ListeningPartyView({
   const [showGate, setShowGate] = useState(() => {
     try {
       if (startsAsHost) return false;
-      // Clicking Listening Party shows the room-entry options instantly —
-      // no scrolling, no hunting — unless this session already joined a room.
+      const saved = loadProfile();
+      // Login first: with no on-device profile, or a PIN-locked profile that
+      // has not been unlocked yet, the gate ALWAYS shows — even if this
+      // session joined a room before. (The old mg-joined shortcut hid the
+      // login completely, so returning users never saw sign-up/guest again.)
+      if (!saved?.name) return true;
+      if (saved.hasPin) return true;
       return sessionStorage.getItem(`mg-joined-${initialRoom}`) !== '1';
     } catch {
       return true;
@@ -253,6 +258,7 @@ export function ListeningPartyView({
     }
     const next: PartyProfile = { name: clean, guest, hasPin, pinHash, createdAt: existing?.createdAt || Date.now() };
     saveProfile(next);
+    markLoginSeenV2();
     setProfile(next);
     return next;
   };
@@ -835,9 +841,11 @@ export function ListeningPartyView({
               <span className="party-live-badge">
                 {gateMode === 'code' ? <><Lock size={13} /> JOIN ROOM {roomCode}</> : <><Radio size={13} /> LISTENING PARTY</>}
               </span>
+              {profile?.name && (
               <button type="button" className="icon-button" aria-label="Close" onClick={() => setShowGate(false)}>
                 <X size={18} />
               </button>
+              )}
             </div>
 
             {gateMode === 'code' ? (
@@ -902,9 +910,9 @@ export function ListeningPartyView({
               </>
             ) : (
               <>
-                <h2>Start or join a room</h2>
+                <h2>Log in / Sign up to Party</h2>
                 <p className="party-gate-sub">
-                  Create a room and keep playback control, or enter a friend&apos;s code to listen with them.
+                  Your name shows in the member list and chat. Create a profile, log in with your PIN, or continue as guest — then start or join a room.
                 </p>
 
                 <div className="party-gate-form">
@@ -945,10 +953,25 @@ export function ListeningPartyView({
                       <input className="party-pin-input" inputMode="numeric" value={gatePin} maxLength={4} placeholder="Optional" onChange={(e) => setGatePin(e.target.value.replace(/\D/g, '').slice(0, 4))} />
                     </label>
                   )}
+                  <button type="button" className="pill-button accent-button party-gate-submit" onClick={() => {
+                    const chosen = gateName.trim().slice(0, 24);
+                    if (chosen.length < 2) { setGateError('Enter your name to sign up / log in (at least 2 letters) — or continue as guest below.'); return; }
+                    if (gatePin && gatePin.length !== 4) { setGateError('PIN must be exactly 4 digits — or leave it empty.'); return; }
+                    void persistProfile(chosen, false, gatePin).then(() => {
+                      setNickname(chosen);
+                      nicknameRef.current = chosen;
+                      setUnlocked(true);
+                      setGateError('');
+                      setShowGate(false);
+                      onToast(`Logged in as ${chosen} — your name now shows in the member list.`);
+                    });
+                  }}>
+                    <LogIn size={15} /> Sign Up / Log In with this name
+                  </button>
                   <button type="button" className="pill-button outline-button party-gate-submit" onClick={continueAsGuest}>
                     <Users size={15} /> Continue as Guest
                   </button>
-                  <button type="button" className="pill-button accent-button party-gate-submit" onClick={() => {
+                  <button type="button" className="pill-button outline-button party-gate-submit" onClick={() => {
                     const chosen = gateName.trim() || 'Host';
                     setNickname(chosen);
                     nicknameRef.current = chosen;
@@ -987,6 +1010,21 @@ export function ListeningPartyView({
           </div>
         </div>
       )}
+
+      <div className="party-profile-bar">
+        <span className="party-profile-avatar" style={{ background: avatarColorFor(nickname || profile?.name || 'You') }}>{(nickname || profile?.name || 'Y')[0].toUpperCase()}</span>
+        <div className="party-profile-meta">
+          <strong>{nickname || profile?.name || 'Not logged in'}</strong>
+          <small>{profile?.guest ? 'Guest profile — sign up to keep this name with a PIN' : profile?.name ? 'Logged in — your name shows in members + chat' : 'Log in / sign up so members see your name'}</small>
+        </div>
+        <span className={`party-profile-badge ${profile?.guest ? 'is-guest' : ''}`}>{profile?.guest ? 'GUEST' : profile?.name ? 'PROFILE' : 'NO LOGIN'}</span>
+        <button type="button" className="pill-button outline-button small-pill" onClick={() => { setGateMode('welcome'); setGateError(''); setShowGate(true); }}><LogIn size={13} /> {profile?.name ? 'Edit profile' : 'Log in / Sign up'}</button>
+        {profile?.name && (
+          <button type="button" className="pill-button outline-button small-pill party-profile-logout" onClick={() => { clearProfile(); setProfile(null); setUnlocked(false); setGateMode('welcome'); setGateError(''); setShowGate(true); onToast('Logged out — log in again or continue as guest.'); }}>
+            Log out
+          </button>
+        )}
+      </div>
 
       <header className="party-hero">
         <div className="party-hero-left">
@@ -1295,7 +1333,7 @@ export function ListeningPartyView({
             <span className="connection-pill"><Users size={13} /> {roomCode} · Code {roomPin}</span>
           </div>
           <div className="party-members">
-            <div className="party-members-head"><Users size={13} /> In the room · {members.length + 1}</div>
+            <div className="party-members-head"><Users size={13} /> Members in the room · {members.length + 1} · everyone&apos;s name shows here</div>
             {[{ senderId: clientIdRef.current, name: nickname || 'You', role: isHost ? 'host' as const : 'listener' as const }, ...members].map((m) => {
               const speaking = voicePeers.some((peer) => peer.id === m.senderId && peer.speaking);
               const presence = voicePresence[m.senderId];

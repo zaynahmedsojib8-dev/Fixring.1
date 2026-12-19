@@ -4,7 +4,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowDown, ArrowUp, ArrowUpRight, AudioLines, Bell, Captions, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight,
   ClipboardPaste, Clock3, Copy, Disc3, Download, Eye, EyeOff, FileText, FolderOpen, Gauge, GripVertical, Heart, House, ImagePlus, LayoutGrid, Library, Link2, ListMusic,
-  LoaderCircle, Maximize2, Mic, Mic2, MoreHorizontal, Music2, PanelLeftClose, PanelLeftOpen,
+  LoaderCircle, Lock, LogIn, LogOut, Maximize2, Mic, Mic2, MoreHorizontal, Music2, PanelLeftClose, PanelLeftOpen,
   Pause, PictureInPicture2, Pin, Play, Plus, Radio, Repeat2, Repeat1, Search, Share2, Shuffle,
   SkipBack, SkipForward, SlidersHorizontal, Sparkles, Square, Timer, Trash2, Users, UserRound, Volume2, VolumeX, Wifi, WifiOff, X,
   type LucideIcon,
@@ -20,6 +20,7 @@ import {
 import { findYouTubeMatch, getCachedVideoId, registerImageFallback, spotifySearch, takeImageFallback } from './spotifyApi';
 import { getYouTubeController } from './youtubePlayer';
 import { applyAudioFx, fxOutputIsSilent, isFxRoutableUrl, EQ_BAND_LABELS, EQ_PRESETS, type EqBands } from './audioFx';
+import { avatarColorFor, clearProfile, guestName, hasSeenLoginV2, hashPin, loadProfile, markLoginSeenV2, saveProfile, verifyPin, type PartyProfile } from './profile';
 
 const LazyListeningParty = lazy(() => import('./listeningParty').then((m) => ({ default: m.ListeningPartyView })));
 const MemoPoster = memo(Poster);
@@ -1989,10 +1990,88 @@ export default function App() {
   }, []);
   const [createOpen, setCreateOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  // App-level login / sign-up (first launch of this build + header profile
+  // icon). Identity is on-device: display name + optional 4-digit PIN,
+  // shared with Listening Party so members always show the picked name.
+  const [partyProfile, setPartyProfile] = useState<PartyProfile | null>(() => loadProfile());
+  const [loginOpen, setLoginOpen] = useState<boolean>(() => !hasSeenLoginV2());
+  const [loginName, setLoginName] = useState(() => loadProfile()?.name || '');
+  const [loginPin, setLoginPin] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [loginMode, setLoginMode] = useState<'signup' | 'login'>(() => (loadProfile()?.hasPin ? 'login' : 'signup'));
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [toast, setToast] = useState('');
+  // Keep the header profile pill in sync after Party sign-up/guest flows.
+  useEffect(() => { setPartyProfile(loadProfile()); }, [location.pathname]);
+  const closeLoginSheet = () => { markLoginSeenV2(); setLoginOpen(false); setLoginError(''); };
+  const openLoginSheet = (mode?: 'signup' | 'login') => {
+    const saved = loadProfile();
+    setPartyProfile(saved);
+    setLoginName(saved?.name || '');
+    setLoginPin('');
+    setLoginError('');
+    setLoginMode(mode || (saved?.hasPin ? 'login' : 'signup'));
+    setLoginOpen(true);
+    setAccountOpen(false);
+  };
+  const finishLoginSave = (next: PartyProfile, message: string) => {
+    saveProfile(next);
+    setPartyProfile(next);
+    markLoginSeenV2();
+    setLoginOpen(false);
+    setLoginPin('');
+    setLoginError('');
+    setAccountOpen(false);
+    setToast(message);
+  };
+  const completeSignUp = async () => {
+    const name = loginName.trim().slice(0, 24);
+    if (name.length < 2) { setLoginError('Please enter your name (at least 2 letters).'); return; }
+    const pin = loginPin.trim();
+    if (pin && pin.length !== 4) { setLoginError('PIN must be exactly 4 digits — or leave it empty.'); return; }
+    const existing = loadProfile();
+    const pinHash = pin ? await hashPin(pin) : existing?.pinHash;
+    const hasPin = pin ? true : !!existing?.hasPin;
+    finishLoginSave(
+      { name, guest: false, hasPin, pinHash: hasPin ? pinHash : undefined, createdAt: existing?.createdAt || Date.now() },
+      `Welcome, ${name}! Your name will show in Listening Party.`,
+    );
+  };
+  const completeLoginWithPin = async () => {
+    const saved = loadProfile();
+    if (!saved?.hasPin) { setLoginMode('signup'); return; }
+    const ok = await verifyPin(saved, loginPin);
+    if (!ok) { setLoginError('Wrong PIN. Try again, or continue as guest below.'); return; }
+    setPartyProfile(saved);
+    markLoginSeenV2();
+    setLoginOpen(false);
+    setLoginPin('');
+    setLoginError('');
+    setAccountOpen(false);
+    setToast(`Welcome back, ${saved.name}!`);
+  };
+  const completeGuestFromLogin = () => {
+    const existing = loadProfile();
+    const typed = loginName.trim().slice(0, 24);
+    const name = typed || guestName();
+    finishLoginSave(
+      { name, guest: true, hasPin: false, pinHash: undefined, createdAt: existing?.createdAt || Date.now() },
+      `Continuing as ${name}. You can sign up anytime from the profile icon.`,
+    );
+  };
+  const logoutProfile = () => {
+    clearProfile();
+    setPartyProfile(null);
+    setLoginName('');
+    setLoginPin('');
+    setLoginError('');
+    setLoginMode('signup');
+    setAccountOpen(false);
+    setLoginOpen(true);
+    setToast('Logged out. Sign up again or continue as guest.');
+  };
   const [playlistName, setPlaylistName] = useState('');
   const [playlistDescription, setPlaylistDescription] = useState('');
   const [newPlaylistCover, setNewPlaylistCover] = useState('');
@@ -3922,8 +4001,20 @@ export default function App() {
           >
             <Link2 size={18} />
           </button>
-          <div className="popover-parent"><button className="avatar-button" type="button" aria-label="Account" onClick={() => { setAccountOpen(!accountOpen); setNotificationsOpen(false); setNetworkPopoverOpen(false); }}><UserRound size={18} /></button>
-            {accountOpen && <div className="header-popover account-popover"><strong>Library</strong>
+          <div className="popover-parent"><button className="avatar-button header-profile-pill" type="button" aria-label="Account and login" title={partyProfile ? partyProfile.name : 'Log in / Sign up'} onClick={() => { setAccountOpen(!accountOpen); setNotificationsOpen(false); setNetworkPopoverOpen(false); }}>{partyProfile ? <span className="header-profile-avatar" style={{ background: avatarColorFor(partyProfile.name) }}>{(partyProfile.name || 'U')[0].toUpperCase()}</span> : <UserRound size={18} />}{partyProfile && <span className="header-profile-name">{partyProfile.name}</span>}</button>
+            {accountOpen && <div className="header-popover account-popover">
+              {partyProfile ? (<>
+                <strong className="account-popover-title"><span className="header-profile-avatar" style={{ background: avatarColorFor(partyProfile.name) }}>{partyProfile.name[0].toUpperCase()}</span>{partyProfile.name}{partyProfile.guest ? ' · Guest' : ''}</strong>
+                <p className="account-popover-sub">{partyProfile.hasPin ? 'PIN lock on. This name shows in Listening Party members and chat.' : 'This name shows in Listening Party members and chat.'}</p>
+                <button type="button" onClick={() => openLoginSheet('signup')}><UserRound size={16} /> Edit profile / name</button>
+                <button type="button" onClick={() => { navigate('/party'); setAccountOpen(false); }}><Users size={16} /> Listening Party</button>
+                <button type="button" onClick={logoutProfile}><LogOut size={16} /> Log out</button>
+              </>) : (<>
+                <strong>Welcome to Zynx Player</strong>
+                <p className="account-popover-sub">Log in / sign up so your name shows in Listening Party. Or continue as guest.</p>
+                <button type="button" onClick={() => openLoginSheet('signup')}><LogIn size={16} /> Log in / Sign up</button>
+                <button type="button" onClick={() => { navigate('/party'); setAccountOpen(false); }}><Users size={16} /> Listening Party</button>
+              </>)}
               <button type="button" onClick={() => { navigate('/library'); setAccountOpen(false); }}><Library size={16} /> Library</button></div>}</div>
         </div>
       </div>
@@ -4545,6 +4636,50 @@ export default function App() {
           </button>
         </div>
       </form></div>}
+
+    {loginOpen && (
+      <div className="modal-backdrop login-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeLoginSheet(); }}>
+        <form
+          className="create-modal login-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Log in or sign up"
+          onSubmit={(event) => { event.preventDefault(); void (loginMode === 'login' && partyProfile?.hasPin ? completeLoginWithPin() : completeSignUp()); }}
+        >
+          <div className="modal-top">
+            <div>
+              <h2>Welcome to Zynx Player</h2>
+              <p className="login-sub">Log in or sign up so your name shows in Listening Party members and chat.</p>
+            </div>
+            <button type="button" className="icon-button" aria-label="Close login" onClick={closeLoginSheet}><X size={20} /></button>
+          </div>
+          <img className="login-logo" src={logoUrl} alt="Zynx Player" />
+          <div className="login-tabs" role="tablist" aria-label="Log in or sign up">
+            <button type="button" className={loginMode === 'login' ? 'active' : ''} onClick={() => { setLoginMode('login'); setLoginError(''); setLoginPin(''); }}>Log In</button>
+            <button type="button" className={loginMode === 'signup' ? 'active' : ''} onClick={() => { setLoginMode('signup'); setLoginError(''); setLoginPin(''); }}>Sign Up</button>
+          </div>
+          {loginMode === 'login' && partyProfile?.hasPin ? (
+            <>
+              <p className="login-sub">Welcome back, <strong>{partyProfile.name}</strong>. Enter your 4-digit PIN to log in.</p>
+              <label><span><Lock size={13} /> Your PIN</span><input autoFocus inputMode="numeric" maxLength={4} placeholder="••••" value={loginPin} onChange={(event) => { setLoginPin(event.target.value.replace(/\D/g, '').slice(0, 4)); setLoginError(''); }} /></label>
+              {loginError && <p className="login-error">{loginError}</p>}
+              <button type="submit" className="pill-button accent-button login-submit"><LogIn size={16} /> Log In</button>
+            </>
+          ) : (
+            <>
+              {loginMode === 'login' && <p className="login-sub">No PIN account saved on this device yet — create one below (PIN is optional).</p>}
+              <label>Your name<input autoFocus maxLength={24} placeholder="Enter your name" value={loginName} onChange={(event) => { setLoginName(event.target.value); setLoginError(''); }} /></label>
+              <label><span><Lock size={13} /> 4-digit PIN (optional lock)</span><input inputMode="numeric" maxLength={4} placeholder="Optional" value={loginPin} onChange={(event) => { setLoginPin(event.target.value.replace(/\D/g, '').slice(0, 4)); setLoginError(''); }} /></label>
+              {loginError && <p className="login-error">{loginError}</p>}
+              <button type="submit" className="pill-button accent-button login-submit"><LogIn size={16} /> Sign Up / Log In with this name</button>
+            </>
+          )}
+          <div className="login-divider"><span>or</span></div>
+          <button type="button" className="pill-button outline-button login-submit" onClick={completeGuestFromLogin}><Users size={16} /> Continue as Guest (no sign-up)</button>
+          <p className="login-note">Saved on this device. Your name appears in the Listening Party member list and chat. Tap the profile icon (top-right) anytime to edit or log out.</p>
+        </form>
+      </div>
+    )}
 
     {createOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setCreateOpen(false); }}>
       <form className="create-modal" role="dialog" aria-modal="true" aria-label={createCollab ? 'New collab playlist' : 'New playlist'} onSubmit={(event) => { void submitPlaylist(event); }}>
