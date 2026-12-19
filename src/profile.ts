@@ -19,6 +19,7 @@ export type PartyProfile = {
 
 const PROFILE_KEY = 'zynx-party-profile-v1';
 const LOGIN_V2_KEY = 'zynx-login-v2-done';
+const LOGIN_V3_KEY = 'zynx-login-v3-done';
 
 /** True once the user has seen/completed the app-level login sheet (v2). */
 export function hasSeenLoginV2(): boolean {
@@ -27,6 +28,15 @@ export function hasSeenLoginV2(): boolean {
 
 export function markLoginSeenV2(): void {
   try { localStorage.setItem(LOGIN_V2_KEY, '1'); } catch { /* ignore */ }
+}
+
+/** True once the user has seen/completed the pro login page (v3). */
+export function hasSeenLoginV3(): boolean {
+  try { return localStorage.getItem(LOGIN_V3_KEY) === '1'; } catch { return true; }
+}
+
+export function markLoginSeenV3(): void {
+  try { localStorage.setItem(LOGIN_V3_KEY, '1'); } catch { /* ignore */ }
 }
 
 export function loadProfile(): PartyProfile | null {

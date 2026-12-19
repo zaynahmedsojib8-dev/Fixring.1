@@ -20,7 +20,8 @@ import {
 import { cacheVideoId, findYouTubeMatch, findYouTubeMatchCandidates, getCachedVideoId, registerImageFallback, resolveDirectAudioStream, spotifySearch, takeImageFallback } from './spotifyApi';
 import { getYouTubeController } from './youtubePlayer';
 import { applyAudioFx, fxOutputIsSilent, isFxRoutableUrl, EQ_BAND_LABELS, EQ_PRESETS, type EqBands } from './audioFx';
-import { avatarColorFor, clearProfile, guestName, hasSeenLoginV2, hashPin, loadProfile, markLoginSeenV2, saveProfile, verifyPin, type PartyProfile } from './profile';
+import { avatarColorFor, clearProfile, guestName, hasSeenLoginV2, hasSeenLoginV3, hashPin, loadProfile, markLoginSeenV2, markLoginSeenV3, saveProfile, verifyPin, type PartyProfile } from './profile';
+import { PinInput } from './PinInput';
 
 const LazyListeningParty = lazy(() => import('./listeningParty').then((m) => ({ default: m.ListeningPartyView })));
 const MemoPoster = memo(Poster);
@@ -1994,18 +1995,23 @@ export default function App() {
   // icon). Identity is on-device: display name + optional 4-digit PIN,
   // shared with Listening Party so members always show the picked name.
   const [partyProfile, setPartyProfile] = useState<PartyProfile | null>(() => loadProfile());
-  const [loginOpen, setLoginOpen] = useState<boolean>(() => !hasSeenLoginV2());
+  const [loginOpen, setLoginOpen] = useState<boolean>(() => !hasSeenLoginV3());
   const [loginName, setLoginName] = useState(() => loadProfile()?.name || '');
   const [loginPin, setLoginPin] = useState('');
   const [loginError, setLoginError] = useState('');
   const [loginMode, setLoginMode] = useState<'signup' | 'login'>(() => (loadProfile()?.hasPin ? 'login' : 'signup'));
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginShake, setLoginShake] = useState(false);
+  const loginPreviewName = (loginMode === 'login' && partyProfile?.hasPin ? partyProfile.name : loginName.trim()) || 'Your name';
+  const loginNameValid = loginName.trim().length >= 2;
+  const failLogin = (message: string) => { setLoginError(message); setLoginShake(true); window.setTimeout(() => setLoginShake(false), 480); };
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [toast, setToast] = useState('');
   // Keep the header profile pill in sync after Party sign-up/guest flows.
   useEffect(() => { setPartyProfile(loadProfile()); }, [location.pathname]);
-  const closeLoginSheet = () => { markLoginSeenV2(); setLoginOpen(false); setLoginError(''); };
+  const closeLoginSheet = () => { markLoginSeenV2(); markLoginSeenV3(); setLoginOpen(false); setLoginError(''); };
   const openLoginSheet = (mode?: 'signup' | 'login') => {
     const saved = loadProfile();
     setPartyProfile(saved);
@@ -2019,7 +2025,7 @@ export default function App() {
   const finishLoginSave = (next: PartyProfile, message: string) => {
     saveProfile(next);
     setPartyProfile(next);
-    markLoginSeenV2();
+    markLoginSeenV2(); markLoginSeenV3();
     setLoginOpen(false);
     setLoginPin('');
     setLoginError('');
@@ -2028,29 +2034,36 @@ export default function App() {
   };
   const completeSignUp = async () => {
     const name = loginName.trim().slice(0, 24);
-    if (name.length < 2) { setLoginError('Please enter your name (at least 2 letters).'); return; }
+    if (name.length < 2) { failLogin('Please enter your name (at least 2 letters).'); return; }
     const pin = loginPin.trim();
-    if (pin && pin.length !== 4) { setLoginError('PIN must be exactly 4 digits — or leave it empty.'); return; }
-    const existing = loadProfile();
-    const pinHash = pin ? await hashPin(pin) : existing?.pinHash;
-    const hasPin = pin ? true : !!existing?.hasPin;
-    finishLoginSave(
-      { name, guest: false, hasPin, pinHash: hasPin ? pinHash : undefined, createdAt: existing?.createdAt || Date.now() },
-      `Welcome, ${name}! Your name will show in Listening Party.`,
-    );
+    if (pin && pin.length !== 4) { failLogin('PIN must be exactly 4 digits — or leave it empty.'); return; }
+    setLoginBusy(true);
+    try {
+      const existing = loadProfile();
+      const pinHash = pin ? await hashPin(pin) : existing?.pinHash;
+      const hasPin = pin ? true : !!existing?.hasPin;
+      finishLoginSave(
+        { name, guest: false, hasPin, pinHash: hasPin ? pinHash : undefined, createdAt: existing?.createdAt || Date.now() },
+        `Welcome, ${name}! Your name will show in Listening Party.`,
+      );
+    } finally { setLoginBusy(false); }
   };
   const completeLoginWithPin = async () => {
     const saved = loadProfile();
     if (!saved?.hasPin) { setLoginMode('signup'); return; }
-    const ok = await verifyPin(saved, loginPin);
-    if (!ok) { setLoginError('Wrong PIN. Try again, or continue as guest below.'); return; }
+    if (loginPin.length !== 4) { failLogin('Enter all 4 PIN digits to log in.'); return; }
+    setLoginBusy(true);
+    try {
+      const ok = await verifyPin(saved, loginPin);
+      if (!ok) { failLogin('Wrong PIN. Try again, or continue as guest below.'); return; }
     setPartyProfile(saved);
-    markLoginSeenV2();
+    markLoginSeenV2(); markLoginSeenV3();
     setLoginOpen(false);
     setLoginPin('');
     setLoginError('');
     setAccountOpen(false);
     setToast(`Welcome back, ${saved.name}!`);
+    } finally { setLoginBusy(false); }
   };
   const completeGuestFromLogin = () => {
     const existing = loadProfile();
@@ -4722,43 +4735,89 @@ export default function App() {
     {loginOpen && (
       <div className="modal-backdrop login-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeLoginSheet(); }}>
         <form
-          className="create-modal login-modal"
+          className={`create-modal login-modal pro-login${loginShake ? ' shake' : ''}`}
           role="dialog"
           aria-modal="true"
-          aria-label="Log in or sign up"
+          aria-label="Log in or sign up to Zynx Player"
           onSubmit={(event) => { event.preventDefault(); void (loginMode === 'login' && partyProfile?.hasPin ? completeLoginWithPin() : completeSignUp()); }}
         >
-          <div className="modal-top">
-            <div>
-              <h2>Welcome to Zynx Player</h2>
-              <p className="login-sub">Log in or sign up so your name shows in Listening Party members and chat.</p>
+          <button type="button" className="icon-button login-close" aria-label="Close login" onClick={closeLoginSheet}><X size={19} /></button>
+
+          <div className="login-hero">
+            <div className="login-hero-glow" aria-hidden="true" />
+            <div className="login-logo-wrap">
+              <img className="login-logo" src={logoUrl} alt="Zynx Player" />
+              <span className="login-logo-badge" aria-hidden="true"><Check size={13} strokeWidth={3.5} /></span>
             </div>
-            <button type="button" className="icon-button" aria-label="Close login" onClick={closeLoginSheet}><X size={20} /></button>
+            <p className="login-eyebrow"><Sparkles size={12} /> ZYNX PLAYER</p>
+            <h2>{loginMode === 'login' && partyProfile?.hasPin ? `Welcome back, ${partyProfile.name.split(' ')[0]}` : 'Welcome to Zynx'}</h2>
+            <p className="login-sub">
+              {loginMode === 'login' && partyProfile?.hasPin
+                ? 'Enter your 4-digit PIN to open your profile.'
+                : 'Create your free profile in seconds — your name shows in Listening Party members and chat.'}
+            </p>
           </div>
-          <img className="login-logo" src={logoUrl} alt="Zynx Player" />
+
+          <div className="login-identity">
+            <span className="login-avatar-preview" style={{ background: avatarColorFor(loginPreviewName) }}>{(loginPreviewName[0] || 'Z').toUpperCase()}</span>
+            <div className="login-identity-text">
+              <strong>{loginPreviewName}</strong>
+              <small>{loginNameValid || (loginMode === 'login' && partyProfile?.hasPin) ? 'This is how Party will see you' : 'Type your name to preview your avatar'}</small>
+            </div>
+            {(loginNameValid || (loginMode === 'login' && partyProfile?.hasPin)) && <span className="login-valid-badge"><Check size={12} strokeWidth={3} /> Ready</span>}
+          </div>
+
           <div className="login-tabs" role="tablist" aria-label="Log in or sign up">
-            <button type="button" className={loginMode === 'login' ? 'active' : ''} onClick={() => { setLoginMode('login'); setLoginError(''); setLoginPin(''); }}>Log In</button>
-            <button type="button" className={loginMode === 'signup' ? 'active' : ''} onClick={() => { setLoginMode('signup'); setLoginError(''); setLoginPin(''); }}>Sign Up</button>
+            <span className={`login-tab-thumb${loginMode === 'signup' ? ' is-signup' : ''}`} aria-hidden="true" />
+            <button type="button" role="tab" aria-selected={loginMode === 'login'} className={loginMode === 'login' ? 'active' : ''} onClick={() => { setLoginMode('login'); setLoginError(''); setLoginPin(''); }}><LogIn size={15} /> Log In</button>
+            <button type="button" role="tab" aria-selected={loginMode === 'signup'} className={loginMode === 'signup' ? 'active' : ''} onClick={() => { setLoginMode('signup'); setLoginError(''); setLoginPin(''); }}><UserRound size={15} /> Sign Up</button>
           </div>
+
           {loginMode === 'login' && partyProfile?.hasPin ? (
             <>
-              <p className="login-sub">Welcome back, <strong>{partyProfile.name}</strong>. Enter your 4-digit PIN to log in.</p>
-              <label><span><Lock size={13} /> Your PIN</span><input autoFocus inputMode="numeric" maxLength={4} placeholder="••••" value={loginPin} onChange={(event) => { setLoginPin(event.target.value.replace(/\D/g, '').slice(0, 4)); setLoginError(''); }} /></label>
-              {loginError && <p className="login-error">{loginError}</p>}
-              <button type="submit" className="pill-button accent-button login-submit"><LogIn size={16} /> Log In</button>
+              <p className="login-pin-head"><Lock size={14} /> Enter your 4-digit PIN</p>
+              <PinInput value={loginPin} onChange={(v) => { setLoginPin(v); setLoginError(''); }} autoFocus ariaLabel="Your PIN" />
+              {loginError && <p className="login-error" role="alert"><span className="login-error-badge">!</span>{loginError}</p>}
+              <button type="submit" className="pill-button accent-button login-submit login-cta" disabled={loginBusy || loginPin.length !== 4}>
+                {loginBusy ? <><LoaderCircle size={17} className="spin" /> Checking PIN…</> : <><LogIn size={16} /> Log In to Zynx</>}
+              </button>
+              <p className="login-switch-hint">Wrong account? <button type="button" className="login-linklike" onClick={() => { setLoginMode('signup'); setLoginError(''); setLoginPin(''); }}>Sign up with a new name</button></p>
             </>
           ) : (
             <>
-              {loginMode === 'login' && <p className="login-sub">No PIN account saved on this device yet — create one below (PIN is optional).</p>}
-              <label>Your name<input autoFocus maxLength={24} placeholder="Enter your name" value={loginName} onChange={(event) => { setLoginName(event.target.value); setLoginError(''); }} /></label>
-              <label><span><Lock size={13} /> 4-digit PIN (optional lock)</span><input inputMode="numeric" maxLength={4} placeholder="Optional" value={loginPin} onChange={(event) => { setLoginPin(event.target.value.replace(/\D/g, '').slice(0, 4)); setLoginError(''); }} /></label>
-              {loginError && <p className="login-error">{loginError}</p>}
-              <button type="submit" className="pill-button accent-button login-submit"><LogIn size={16} /> Sign Up / Log In with this name</button>
+              {loginMode === 'login' && <p className="login-notice">No PIN account saved on this device yet — create one below (PIN is optional).</p>}
+              <label className="login-field">
+                <span className="login-field-label"><UserRound size={13} /> Your name <em>{loginName.trim().length}/24</em></span>
+                <span className={`login-input-wrap${loginNameValid ? ' is-valid' : ''}`}>
+                  <input autoFocus autoComplete="name" autoCapitalize="words" spellCheck={false} enterKeyHint="next" maxLength={24} placeholder="e.g. Zynx User" value={loginName} onChange={(event) => { setLoginName(event.target.value); setLoginError(''); }} />
+                  {loginNameValid && <Check className="login-input-check" size={17} strokeWidth={3} />}
+                </span>
+                <small className="login-field-hint">At least 2 letters — this exact name shows in the Party member list and chat.</small>
+              </label>
+              <div className="login-field">
+                <span className="login-field-label"><Lock size={13} /> 4-digit PIN <em>Optional lock</em></span>
+                <PinInput value={loginPin} onChange={(v) => { setLoginPin(v); setLoginError(''); }} ariaLabel="Optional 4 digit PIN" />
+                <small className="login-field-hint">Type into the boxes above — leave empty if you do not want a lock. The PIN is stored hashed, only on this device.</small>
+              </div>
+              {loginError && <p className="login-error" role="alert"><span className="login-error-badge">!</span>{loginError}</p>}
+              <button type="submit" className="pill-button accent-button login-submit login-cta" disabled={loginBusy || !loginNameValid || (!!loginPin && loginPin.length !== 4)}>
+                {loginBusy ? <><LoaderCircle size={17} className="spin" /> Creating your profile…</> : <><Sparkles size={16} /> Sign Up / Log In with this name</>}
+              </button>
             </>
           )}
-          <div className="login-divider"><span>or</span></div>
-          <button type="button" className="pill-button outline-button login-submit" onClick={completeGuestFromLogin}><Users size={16} /> Continue as Guest (no sign-up)</button>
-          <p className="login-note">Saved on this device. Your name appears in the Listening Party member list and chat. Tap the profile icon (top-right) anytime to edit or log out.</p>
+
+          <div className="login-divider"><span>or continue instantly</span></div>
+          <button type="button" className="pill-button outline-button login-submit login-guest" onClick={completeGuestFromLogin} disabled={loginBusy}>
+            <Users size={19} />
+            <span><strong>Continue as Guest</strong><small>No sign-up — jump straight into music &amp; Party</small></span>
+          </button>
+
+          <ul className="login-perks">
+            <li><Check size={14} strokeWidth={3} /> Your name in the Party member list &amp; chat</li>
+            <li><Check size={14} strokeWidth={3} /> Songs stay in sync when you listen together</li>
+            <li><Lock size={13} /> PIN stays hashed on this device — never uploaded</li>
+          </ul>
+          <p className="login-note">Saved on this device. Tap the profile icon (top-right) anytime to edit your name or log out.</p>
         </form>
       </div>
     )}

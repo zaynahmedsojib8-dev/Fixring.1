@@ -9,6 +9,7 @@ import { searchSongs } from './api';
 import { LocalPartyRelay, PartyRestRelay, PartySyncBus, type PartyEvent, type PartyStatus } from './partySync';
 import { PartyVoiceManager, type VoicePeerInfo } from './partyVoice';
 import { avatarColorFor, clearProfile, guestName, hashPin, loadProfile, markLoginSeenV2, saveProfile, verifyPin, type PartyProfile } from './profile';
+import { PinInput } from './PinInput';
 
 type ChatMessage = {
   id: string;
@@ -932,10 +933,7 @@ export function ListeningPartyView({
                       setShowGate(false);
                     })(); }}>
                       <p className="party-gate-sub">Welcome back, <strong>{profile.name}</strong>. Enter your PIN to continue with this profile.</p>
-                      <label className="party-gate-field">
-                        <span>Your PIN</span>
-                        <input className="party-pin-input" inputMode="numeric" value={gatePin} maxLength={4} autoFocus placeholder="••••" onChange={(e) => { setGatePin(e.target.value.replace(/\D/g, '').slice(0, 4)); setGateError(''); }} />
-                      </label>
+                      <div className="party-gate-field"><span>Your PIN</span><PinInput value={gatePin} onChange={(v) => { setGatePin(v); setGateError(''); }} autoFocus ariaLabel="Party profile PIN" /></div>
                       {gateError && <p className="party-gate-error">{gateError}</p>}
                       <button type="submit" className="pill-button accent-button party-gate-submit"><Unlock size={16} /> Unlock & Enter</button>
                       <button type="button" className="pill-button outline-button party-gate-submit" onClick={continueAsGuest}><Users size={15} /> Continue as Guest instead</button>
@@ -952,10 +950,7 @@ export function ListeningPartyView({
                   </label>
 
                   {!profile?.hasPin && (
-                    <label className="party-gate-field">
-                      <span>4-digit PIN (optional profile lock)</span>
-                      <input className="party-pin-input" inputMode="numeric" value={gatePin} maxLength={4} placeholder="Optional" onChange={(e) => setGatePin(e.target.value.replace(/\D/g, '').slice(0, 4))} />
-                    </label>
+                    <div className="party-gate-field"><span>4-digit PIN (optional profile lock)</span><PinInput value={gatePin} onChange={(v) => { setGatePin(v); setGateError(''); }} ariaLabel="Optional 4 digit PIN" /></div>
                   )}
                   <button type="button" className="pill-button accent-button party-gate-submit" onClick={() => {
                     const chosen = gateName.trim().slice(0, 24);
