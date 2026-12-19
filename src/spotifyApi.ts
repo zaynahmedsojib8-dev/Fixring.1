@@ -144,20 +144,162 @@ export async function fetchPlaylistTracks(playlistId: string, signal?: AbortSign
 
 export type YouTubeMatch = { videoId: string | null; title?: string; channel?: string; error?: string };
 
-/** Find the full-length YouTube video for a Spotify track. Result is cached per track ID to save API quota. */
+type InnertubeVideo = { videoId: string; title: string; channel: string; durationSec?: number };
+
+function ytNorm(value: string): string {
+  return value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+function ytWordSimilarity(a: string, b: string): number {
+  const setA = new Set(a.split(/\s+/).filter(Boolean));
+  const wordsB = b.split(/\s+/).filter(Boolean);
+  if (!setA.size || !wordsB.length) return 0;
+  const hits = wordsB.filter((w) => setA.has(w)).length;
+  return hits / Math.max(setA.size, wordsB.length);
+}
+
+function parseInnertubeVideos(json: unknown): InnertubeVideo[] {
+  const out: InnertubeVideo[] = [];
+  const root = (json ?? {}) as {
+    contents?: {
+      twoColumnSearchResultsRenderer?: { primaryContents?: { sectionListRenderer?: { contents?: unknown[] } } };
+      sectionListRenderer?: { contents?: unknown[] };
+    };
+  };
+  const sectionLists: unknown[][] = [];
+  const twoCol = root.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents;
+  if (Array.isArray(twoCol)) sectionLists.push(twoCol);
+  const direct = root.contents?.sectionListRenderer?.contents;
+  if (Array.isArray(direct)) sectionLists.push(direct);
+  const runsText = (runs: unknown): string => (Array.isArray(runs)
+    ? runs.map((r) => String((r as { text?: unknown } | undefined)?.text ?? '')).join('').trim()
+    : '');
+  const collect = (items: unknown[] | undefined) => {
+    if (!Array.isArray(items)) return;
+    for (const item of items) {
+      const v = (item as { videoRenderer?: Record<string, unknown> } | undefined)?.videoRenderer;
+      if (!v || typeof v.videoId !== 'string') continue;
+      const title = runsText((v.title as { runs?: unknown } | undefined)?.runs);
+      const channel = runsText((v.longBylineText as { runs?: unknown } | undefined)?.runs)
+        || runsText((v.ownerText as { runs?: unknown } | undefined)?.runs);
+      let durationSec: number | undefined;
+      const lenText = (v.lengthText as { simpleText?: unknown } | undefined)?.simpleText;
+      if (typeof lenText === 'string' && lenText) {
+        const parts = lenText.split(':').map((n) => Number(n));
+        if (parts.length > 0 && parts.every((n) => Number.isFinite(n))) {
+          durationSec = parts.reduce((acc, n) => acc * 60 + n, 0);
+        }
+      }
+      if (title) out.push({ videoId: v.videoId, title, channel, durationSec });
+    }
+  };
+  for (const section of sectionLists) {
+    collect((section as { itemSectionRenderer?: { contents?: unknown[] } }).itemSectionRenderer?.contents);
+    collect(section as unknown[]);
+  }
+  return out;
+}
+
+function pickBestYouTubeVideo(candidates: InnertubeVideo[], track: Track): InnertubeVideo | null {
+  const tTitle = ytNorm(track.title);
+  const tArtist = ytNorm(track.artist || '');
+  if (!tTitle) return null;
+  let best: { video: InnertubeVideo; score: number } | null = null;
+  for (const cand of candidates) {
+    const cTitle = ytNorm(cand.title);
+    const cChan = ytNorm(cand.channel);
+    let score = 0;
+    if (cTitle === tTitle) score += 4;
+    else if (cTitle.includes(tTitle) || tTitle.includes(cTitle)) score += 3;
+    else score += ytWordSimilarity(cTitle, tTitle) * 2;
+    const artistHaystack = `${cTitle} ${cChan}`;
+    if (tArtist) {
+      if (artistHaystack.includes(tArtist)) score += 2;
+      else if (ytWordSimilarity(artistHaystack, tArtist) >= 0.5) score += 1.5;
+      else if (tArtist.split(/\s+/).some((w) => w.length > 2 && artistHaystack.includes(w))) score += 0.5;
+    }
+    if (track.duration && cand.durationSec) {
+      const diff = Math.abs(cand.durationSec - track.duration);
+      if (diff <= 8) score += 2;
+      else if (diff <= 20) score += 1;
+      else if (diff > Math.max(45, track.duration * 0.4)) score -= 3;
+    }
+    if (/live at|concert|reaction/i.test(cand.title) && !/live/i.test(track.title)) score -= 1.5;
+    if (!best || score > best.score) best = { video: cand, score };
+  }
+  return best && best.score >= 3 ? best.video : null;
+}
+
+/**
+ * Keyless YouTube search via the public Innertube web API (same endpoint
+ * youtube.com itself uses). This is what makes full-length playback work
+ * inside the APK where no backend / API key is configured.
+ */
+async function findYouTubeMatchKeyless(track: Track, signal?: AbortSignal): Promise<YouTubeMatch | null> {
+  const queries = [...new Set([
+    `${track.title} ${track.artist}`.trim(),
+    `${track.title} ${track.artist} official audio`.trim(),
+  ].filter(Boolean))];
+  for (const query of queries) {
+    if (signal?.aborted) return null;
+    try {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 8000);
+      const onAbort = () => controller.abort();
+      signal?.addEventListener('abort', onAbort, { once: true });
+      const res = await fetch('https://www.youtube.com/youtubei/v1/search?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          context: {
+            client: {
+              clientName: 'WEB',
+              clientVersion: '2.20240726.09.00',
+              hl: 'en',
+              gl: 'US',
+              utcOffsetMinutes: 0,
+            },
+          },
+          query,
+        }),
+        signal: controller.signal,
+      });
+      window.clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      if (!res.ok) continue;
+      const json = (await res.json().catch(() => null)) as unknown;
+      const best = pickBestYouTubeVideo(parseInnertubeVideos(json), track);
+      if (best) return { videoId: best.videoId, title: best.title, channel: best.channel };
+    } catch {
+      if (signal?.aborted) return null;
+      // try the next query phrasing
+    }
+  }
+  return null;
+}
+
+/** Find the full-length YouTube video for a track. Backend first (when
+ * configured), then keyless Innertube search. Cached per track. */
 export async function findYouTubeMatch(track: Track, signal?: AbortSignal): Promise<YouTubeMatch | null> {
   const cacheKey = track.spotifyId || `${track.title}::${track.artist}`;
   const cached = getCachedVideoId(cacheKey);
   if (cached) return { videoId: cached };
   const durationParam = track.duration ? `&duration=${Math.round(track.duration)}` : '';
-  const result = await getJson<YouTubeMatch>(
+  const remote = await getJson<YouTubeMatch>(
     `/api/spotify/youtube-match?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}${durationParam}`,
     signal,
-  );
-  if (result?.videoId) {
-    cacheVideoId(cacheKey, result.videoId, result.title || '');
+  ).catch(() => null);
+  if (remote?.videoId) {
+    cacheVideoId(cacheKey, remote.videoId, remote.title || '');
+    return remote;
   }
-  return result;
+  const local = await findYouTubeMatchKeyless(track, signal);
+  if (local?.videoId) {
+    cacheVideoId(cacheKey, local.videoId, local.title || '');
+    return local;
+  }
+  return remote;
 }
 
 /** Resolve a playable full-length version of any Spotify-catalog track (YouTube match, cached). */

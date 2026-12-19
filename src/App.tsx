@@ -2662,6 +2662,40 @@ export default function App() {
         }
       }
       if (!streamUrl || !isFullLengthStream(streamUrl)) {
+        // Universal safety net: full-length YouTube match (keyless search),
+        // so every song can play in full even without a backend/Saavn hit.
+        const ytMatch = await findYouTubeMatch(displayTrack).catch(() => null);
+        if (request !== requestRef.current) return;
+        const ytVideoId = ytMatch?.videoId
+          || getCachedVideoId(displayTrack.spotifyId || `${displayTrack.title}::${displayTrack.artist}`);
+        if (ytVideoId) {
+          const ytThumb = `https://i.ytimg.com/vi/${ytVideoId}/hqdefault.jpg`;
+          const playable: Track = {
+            ...displayTrack,
+            image: (displayTrack.image && displayTrack.image !== defaultCover ? displayTrack.image : ytThumb),
+            source: 'youtube',
+            youtubeId: ytVideoId,
+            spotifyId: displayTrack.spotifyId || displayTrack.id.replace(/^sp-/, ''),
+          };
+          setActiveTrack(playable);
+          setEngineMode('youtube');
+          engineModeRef.current = 'youtube';
+          setSourceInfo({ kind: 'youtube', lossless: false });
+          if (localUrlRef.current) { URL.revokeObjectURL(localUrlRef.current); localUrlRef.current = null; }
+          const seekTarget = pendingSeekRef.current && pendingSeekRef.current > 0.5 ? pendingSeekRef.current : 0;
+          pendingSeekRef.current = null;
+          const yt = getYouTubeController();
+          const loaded = await yt.load(ytVideoId, seekTarget);
+          if (request !== requestRef.current) return;
+          if (loaded) {
+            setDuration(playable.duration || yt.getDuration() || 0);
+            if (seekTarget > 0) setCurrentTime(seekTarget);
+            setResolving(false);
+            setPlaying(true);
+            remember(playable);
+            return;
+          }
+        }
         // Absolute last resort: labelled 30s preview so the song never dead-ends
         const previewUrl = await findAnyStreamFallback(displayTrack);
         if (request !== requestRef.current) return;
