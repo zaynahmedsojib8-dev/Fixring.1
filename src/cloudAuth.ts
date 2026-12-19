@@ -49,7 +49,7 @@ export function cloudBaseUrl(): string {
 
 /**
  * True when a real backend is reachable: either a baked-in base URL, or
- * the hosted web build (same-origin /api/auth/* via Netlify redirects).
+ * the hosted web build (same-origin /.netlify/functions/auth-* endpoints).
  * A bare APK without ANDROID_API_BASE_URL has neither.
  */
 export function isCloudConfigured(): boolean {
@@ -72,7 +72,7 @@ class CloudAuthError extends Error {
 
 async function cloudFetch<T>(path: string, init: { method?: string; body?: unknown; token?: string } = {}): Promise<T> {
   const base = cloudBaseUrl();
-  const url = `${base}/api/auth/${path}`;
+  const url = `${base}/.netlify/functions/${path}`;
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 15000);
   try {
@@ -104,12 +104,12 @@ async function cloudFetch<T>(path: string, init: { method?: string; body?: unkno
 
 /** Ask the server to email a 6-digit OTP to this Gmail address. */
 export function requestGmailOtp(email: string): Promise<OtpRequestResponse> {
-  return cloudFetch<OtpRequestResponse>('request-otp', { method: 'POST', body: { email } });
+  return cloudFetch<OtpRequestResponse>('auth-request-otp', { method: 'POST', body: { email } });
 }
 
 /** Verify the OTP; on success the server creates/updates the user record and returns a session token. */
 export function verifyGmailOtp(email: string, code: string, name?: string): Promise<VerifyResponse> {
-  return cloudFetch<VerifyResponse>('verify-otp', {
+  return cloudFetch<VerifyResponse>('auth-verify-otp', {
     method: 'POST',
     body: { email, code, name: name?.trim().slice(0, 40) || undefined, device: navigator.userAgent },
   });
@@ -117,7 +117,7 @@ export function verifyGmailOtp(email: string, code: string, name?: string): Prom
 
 /** Fetch the current user record with a stored token (refresh name/email). */
 export function fetchCloudMe(token: string): Promise<MeResponse> {
-  return cloudFetch<MeResponse>('me', { method: 'GET', token });
+  return cloudFetch<MeResponse>('auth-me', { method: 'GET', token });
 }
 
 export function getCloudSession(): CloudSession | null {

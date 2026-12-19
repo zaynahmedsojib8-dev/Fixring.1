@@ -296,7 +296,7 @@
     saveSettings();
     loadBtn.disabled = true;
     setMsg('Loading users…');
-    fetch(base + '/api/admin/users', {
+    fetch(base + '/.netlify/functions/auth-admin', {
       headers: { 'X-Admin-Key': key, 'Accept': 'application/json' }
     }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) {
@@ -321,7 +321,7 @@
     var key = keyInput.value.trim();
     btn.disabled = true;
     btn.textContent = 'Deleting…';
-    fetch(base + '/api/admin/users?email=' + encodeURIComponent(u.email), {
+    fetch(base + '/.netlify/functions/auth-admin?email=' + encodeURIComponent(u.email), {
       method: 'DELETE',
       headers: { 'X-Admin-Key': key }
     }).then(function (res) {

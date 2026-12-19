@@ -49,7 +49,7 @@ async function load(){
   $('msg').textContent='Loading…';
   try{
     const q=$('q').value.trim();
-    const res=await fetch('/api/admin/users'+(q?'?q='+encodeURIComponent(q):''),{headers:{'X-Admin-Key':KEY}});
+    const res=await fetch('/.netlify/functions/auth-admin'+(q?'?q='+encodeURIComponent(q):''),{headers:{'X-Admin-Key':KEY}});
     const data=await res.json().catch(()=>({}));
     if(!res.ok){$('msg').textContent=data.message||data.error||('Error '+res.status);$('out').innerHTML='';return;}
     $('msg').textContent=data.count+' user(s) in the database';
@@ -64,7 +64,7 @@ async function load(){
     $('out').innerHTML=h+'</table><pre id="detail" hidden></pre>';
     document.querySelectorAll('[data-del]').forEach(b=>b.addEventListener('click',async()=>{
       if(!confirm('Delete this user record? '+b.dataset.del))return;
-      const r=await fetch('/api/admin/users?email='+encodeURIComponent(b.dataset.del),{method:'DELETE',headers:{'X-Admin-Key':KEY}});
+      const r=await fetch('/.netlify/functions/auth-admin?email='+encodeURIComponent(b.dataset.del),{method:'DELETE',headers:{'X-Admin-Key':KEY}});
       const d=await r.json().catch(()=>({})); $('msg').textContent=r.ok?'Deleted.':(d.message||d.error||r.status); if(r.ok)load();
     }));
   }catch(e){$('msg').textContent=String(e);}

@@ -2111,7 +2111,7 @@ export default function App() {
       setGmailEmail(email);
       setGmailStep('code');
       setGmailOtp('');
-      setGmailNotice(res.devOtp ? `Test mode — your code is ${res.devOtp}` : '');
+      setGmailNotice(res?.devOtp ? `Test mode — your code is ${res.devOtp}` : '');
     } catch (err) {
       failGmail(err instanceof Error ? err.message : 'Could not send the code. Try again.');
     } finally { setGmailBusy(false); }

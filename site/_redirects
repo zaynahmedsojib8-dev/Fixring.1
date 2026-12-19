@@ -1,3 +1,7 @@
-/api/fullmusic/*  /.netlify/functions/fullmusic/:splat  200
-/api/spotify/*    /.netlify/functions/spotify/:splat    200
-/*                /index.html                           200
+/api/auth/request-otp /.netlify/functions/auth-request-otp 200
+/api/auth/verify-otp /.netlify/functions/auth-verify-otp 200
+/api/auth/me /.netlify/functions/auth-me 200
+/api/admin/users /.netlify/functions/auth-admin 200
+/api/fullmusic/* /.netlify/functions/fullmusic/:splat 200
+/api/spotify/* /.netlify/functions/spotify/:splat 200
+/* /index.html 200
