@@ -71,7 +71,10 @@ npm run cap:android:release
 ### GitHub Actions signing (optional)
 
 The workflow in `.github/workflows/build-android-apk.yml` always builds
-the debug APK. To also get a signed release APK from CI, add these
+the debug APK and, on push builds, commits it to `artifacts/app-debug.apk`
+on the same branch so it can be downloaded directly from GitHub (in
+addition to the workflow-run artifact).
+To also get a signed release APK from CI, add these
 repository **secrets** (Settings → Secrets and variables → Actions):
 `ANDROID_KEYSTORE_BASE64` (base64 of your `.keystore`),
 `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
