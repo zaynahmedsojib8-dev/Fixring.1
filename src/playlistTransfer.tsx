@@ -137,7 +137,7 @@ export function PlaylistTransferModal({
   const [destinationMode, setDestinationMode] = useState<'new' | 'existing'>('new');
   const [targetPlaylistId, setTargetPlaylistId] = useState<string>(() => playlists[0]?.id || '');
   const [newPlaylistName, setNewPlaylistName] = useState('Imported Local Playlist');
-  const [newPlaylistDesc, setNewPlaylistDesc] = useState('Transferred via Midnight Groups Local Import Engine');
+  const [newPlaylistDesc, setNewPlaylistDesc] = useState('Transferred via Zynx Player Local Import Engine');
 
   // Matching & Preview state
   const [analyzing, setAnalyzing] = useState(false);

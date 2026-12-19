@@ -24,7 +24,7 @@ export type Playlist = {
 const deezer = (hash: string) =>
   `https://cdn-images.dzcdn.net/images/cover/${hash}/500x500-000000-80-0-0.jpg`;
 
-export const logoUrl = '/brand/midnight-mark.svg';
+export const logoUrl = '/brand/zynx-player.png';
 export const likedCover = '/brand/liked-songs.svg';
 export const defaultCover = '/brand/default-cover.svg';
 

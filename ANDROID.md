@@ -1,4 +1,4 @@
-# Midnight Groups Music — Android (Capacitor) build guide
+# Zynx Player — Android (Capacitor) build guide
 
 This project is the existing React + TypeScript + Vite web app, packaged
 for Android with [Capacitor](https://capacitorjs.com) 8. Nothing about the
@@ -9,7 +9,7 @@ Android WebView app.
 
 | Setting | Value |
 | --- | --- |
-| App name | Midnight Groups Music |
+| App name | Zynx Player |
 | Application ID | `com.midnightgroups.music` (change before first Play Store upload if you want your own) |
 | Capacitor | 8.7.1 (latest stable-8 line: Android SDK 36, Gradle 8.14.3, AGP 8.13.0) |
 | Web build output (`webDir`) | `site` (`npm run build:app` → Vite, see `vite.config.ts`) |

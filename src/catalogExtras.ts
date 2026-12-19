@@ -231,7 +231,7 @@ export function getArtistProfile(name: string, tracks: Track[] = []): ArtistProf
     origin: 'Global Artist Catalog',
     genres: genres.length ? genres.slice(0, 3) : ['Pop', 'Contemporary', 'Lossless Master'],
     monthlyListeners: listeners,
-    bio: `${name} is a featured recording artist on Midnight Groups with full-length studio masters${albums.length ? `, including releases from "${albums[0]}"` : ''}. Explore top songs, albums, and studio credits below.`,
+    bio: `${name} is a featured recording artist on Zynx Player with full-length studio masters${albums.length ? `, including releases from "${albums[0]}"` : ''}. Explore top songs, albums, and studio credits below.`,
     credits: [
       { role: 'Primary Artist & Vocals', value: name },
       { role: 'Catalog Releases', value: `${Math.max(tracks.length, 1)} Tracks` },

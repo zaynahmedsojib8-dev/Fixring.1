@@ -11,6 +11,76 @@ export type LocalTrack = Track & {
   addedAt: number;
 };
 
+/**
+ * MIME type to store/play a blob with. CDN audio often arrives labelled
+ * `video/mp4` (AAC-in-MP4) or with no type at all; some Android WebViews
+ * refuse to play such blobs through an <audio> element even though the
+ * bytes are fine. Re-wrapping with a proper audio/* type fixes playback
+ * of downloaded songs in the local library without changing the bytes.
+ */
+export function mimeForAudioFormat(format?: string | null, fallback = ''): string {
+  const ext = (format || '').toLowerCase().replace(/^\./, '');
+  switch (ext) {
+    case 'mp3': return 'audio/mpeg';
+    case 'm4a': case 'aac': case 'mp4': return 'audio/mp4';
+    case 'flac': return 'audio/flac';
+    case 'wav': case 'wave': return 'audio/wav';
+    case 'ogg': case 'opus': return 'audio/ogg';
+    case 'aif': case 'aiff': return 'audio/aiff';
+    default: return fallback;
+  }
+}
+
+export function withAudioMime(blob: Blob, format?: string | null): Blob {
+  const mime = mimeForAudioFormat(format, blob.type);
+  if (!mime || mime === blob.type) return blob;
+  return new Blob([blob], { type: mime });
+}
+
+async function blobLooksLikeAudio(blob: Blob): Promise<boolean> {
+  if (!blob || blob.size < 1024) return false;
+  const type = (blob.type || '').toLowerCase();
+  if (type.startsWith('text/') || type.includes('application/json')) return false;
+  try {
+    const head = new Uint8Array(await blob.slice(0, 128).arrayBuffer());
+    let i = 0;
+    while (i < head.length && (head[i] === 0x20 || head[i] === 0x09 || head[i] === 0x0a || head[i] === 0x0d)) i++;
+    // HTML error pages / SPA fallbacks served instead of audio.
+    if (head[i] === 0x3c /* < */) return false;
+  } catch { /* sniffing is best-effort */ }
+  return true;
+}
+
+async function fetchAudioBlob(streamUrl: string): Promise<Blob | null> {
+  const candidates = new Set<string>();
+  // Direct CDN fetch first: inside the Android APK there is no same-origin
+  // /api proxy, and on the web the proxy is only needed when CORS blocks
+  // the direct request.
+  if (/^https?:\/\//i.test(streamUrl)) candidates.add(streamUrl);
+  candidates.add(apiUrl(`/api/fullmusic/download?url=${encodeURIComponent(streamUrl)}`));
+  candidates.add(streamUrl);
+  for (const candidate of candidates) {
+    try {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 45000);
+      let response: Response;
+      try {
+        response = await fetch(candidate, { signal: controller.signal });
+      } finally {
+        window.clearTimeout(timer);
+      }
+      if (!response.ok) continue;
+      const contentType = response.headers.get('content-type') || '';
+      if (contentType.includes('text/html') || contentType.includes('application/json')) continue;
+      const blob = await response.blob();
+      if (await blobLooksLikeAudio(blob)) return blob;
+    } catch {
+      // Try the next candidate.
+    }
+  }
+  return null;
+}
+
 const DB_NAME = 'midnight-groups-local-files';
 const DB_VERSION = 2;
 const AUDIO_FORMATS = new Set(['mp3', 'm4a', 'aac', 'flac', 'wav', 'wave', 'ogg', 'opus', 'aif', 'aiff']);
@@ -379,13 +449,15 @@ export async function cacheTrackForOffline(track: Track, resolvedUrl?: string, e
   if (!streamUrl || streamUrl.startsWith('blob:')) return null;
 
   try {
-    let response = await fetch(apiUrl(`/api/fullmusic/download?url=${encodeURIComponent(streamUrl)}`)).catch(() => null);
-    if (!response || !response.ok) {
-      response = await fetch(streamUrl);
-    }
-    if (!response.ok) return null;
-    const blob = await response.blob();
-    if (!blob || blob.size < 1024) return null;
+    const downloaded = await fetchAudioBlob(streamUrl);
+    if (!downloaded) return null;
+    const lowerUrl = streamUrl.toLowerCase();
+    const ext = lowerUrl.includes('.mp3') ? 'mp3'
+      : lowerUrl.includes('.flac') ? 'flac'
+      : lowerUrl.includes('.ogg') || lowerUrl.includes('.opus') ? 'ogg'
+      : lowerUrl.includes('.wav') ? 'wav'
+      : lowerUrl.includes('.aac') ? 'aac' : 'm4a';
+    const blob = withAudioMime(downloaded, ext);
 
     let coverData = track.image || defaultCover;
     if (coverData.startsWith('http')) {
@@ -403,7 +475,6 @@ export async function cacheTrackForOffline(track: Track, resolvedUrl?: string, e
       }
     }
 
-    const ext = streamUrl.includes('.mp3') ? 'mp3' : 'm4a';
     const offlineTrack: LocalTrack = {
       id: track.id.startsWith('local-') ? track.id : `local-offline-${track.id}`,
       title: track.title,
@@ -412,6 +483,9 @@ export async function cacheTrackForOffline(track: Track, resolvedUrl?: string, e
       image: coverData,
       duration: track.duration,
       genre: track.genre,
+      // Keep the source stream URL so a missing/corrupt local file can be
+      // re-downloaded instead of dead-ending in the local library.
+      previewUrl: streamUrl,
       source: 'local',
       fileName: `${track.artist} - ${track.title}.${ext}`,
       format: ext,

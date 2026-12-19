@@ -1,4 +1,4 @@
-# Midnight Groups music demo
+# Zynx Player music demo
 
 A responsive music app built with React, TypeScript, and Vite.
 

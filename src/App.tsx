@@ -19,6 +19,7 @@ import {
 } from './catalogExtras';
 import { findYouTubeMatch, getCachedVideoId, registerImageFallback, spotifySearch, takeImageFallback } from './spotifyApi';
 import { getYouTubeController } from './youtubePlayer';
+import { applyAudioFx, isFxRoutableUrl, EQ_BAND_LABELS, EQ_PRESETS, type EqBands } from './audioFx';
 
 const LazyListeningParty = lazy(() => import('./listeningParty').then((m) => ({ default: m.ListeningPartyView })));
 const MemoPoster = memo(Poster);
@@ -32,7 +33,7 @@ import LyricsPanel, { AmbientBackdrop, useCoverPalette } from './LyricsPanel';
 import { fetchLyrics, fitLyricsToDuration, parseImportedLyrics, type LyricsData } from './lyrics';
 import {
   blobToCoverDataUrl, buildImportedTrack, cacheTrackForOffline, deleteLocalTrack, findMatchingLocalTrack, getLocalAudio, getStoredLyrics,
-  isAudioFile, listLocalTracks, loadPlaylistsFromDb, saveLocalTrack, savePlaylistsToDb, saveStoredLyrics, updateLocalTrackMeta,
+  isAudioFile, listLocalTracks, loadPlaylistsFromDb, saveLocalTrack, savePlaylistsToDb, saveStoredLyrics, updateLocalTrackMeta, withAudioMime,
   type LocalTrack,
 } from './localLibrary';
 import {
@@ -1913,6 +1914,27 @@ export default function App() {
   });
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [speedOpen, setSpeedOpen] = useState(false);
+  // Equalizer + Dolby Atmos-style spatial enhancement (WebAudio). Persisted
+  // under zynx-* keys; the fx graph is only routed for local/CORS-safe
+  // streams, everything else keeps direct playback (see audioFx.ts).
+  const [eqBands, setEqBands] = useState<EqBands>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('zynx-eq-bands-v1') || 'null') as unknown;
+      if (Array.isArray(saved) && saved.length === 5 && saved.every((v) => typeof v === 'number' && Number.isFinite(v))) {
+        return saved.map((v) => Math.max(-12, Math.min(12, v))) as EqBands;
+      }
+    } catch { /* defaults below */ }
+    return [0, 0, 0, 0, 0];
+  });
+  const [atmosOn, setAtmosOn] = useState<boolean>(() => {
+    try { return localStorage.getItem('zynx-atmos-v1') === '1'; } catch { return false; }
+  });
+  const [eqOpen, setEqOpen] = useState(false);
+  const [eqPreset, setEqPreset] = useState('Custom');
+  const [audioRoute, setAudioRoute] = useState<'direct' | 'fx'>('direct');
+  const prevAudioSrcRef = useRef('');
+  const fxUnavailableRef = useRef(false);
+  const fxEnabled = atmosOn || eqBands.some((v) => Math.abs(v) > 0.01);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedTrackIds, setSelectedTrackIds] = useState<string[]>([]);
   const [sleepTimerMinutes, setSleepTimerMinutes] = useState<number | 'end' | null>(null);
@@ -1971,6 +1993,7 @@ export default function App() {
   const [downloadingIds, setDownloadingIds] = useState<string[]>([]);
   const pendingSeekRef = useRef<number | null>(null);
   const fallbackRetriedRef = useRef<string | null>(null);
+  const localRedownloadTriedRef = useRef<Set<string>>(new Set());
   const seekDragRef = useRef(false);
   const autoplayTriedRef = useRef<Set<string>>(new Set());
   const [seekPreview, setSeekPreview] = useState<number | null>(null);
@@ -1996,6 +2019,12 @@ export default function App() {
   useEffect(() => {
     try { localStorage.setItem('midnight-audio-quality', audioQuality); } catch { /* ignore */ }
   }, [audioQuality]);
+  useEffect(() => {
+    try { localStorage.setItem('zynx-eq-bands-v1', JSON.stringify(eqBands)); } catch { /* ignore */ }
+  }, [eqBands]);
+  useEffect(() => {
+    try { localStorage.setItem('zynx-atmos-v1', atmosOn ? '1' : '0'); } catch { /* ignore */ }
+  }, [atmosOn]);
   useEffect(() => {
     if (audioRef.current) {
       audioRef.current.playbackRate = playbackRate;
@@ -2108,7 +2137,7 @@ export default function App() {
   }, [location.pathname, location.search]);
   useEffect(() => {
     const labels: Record<string, string> = { search: 'Search', browse: 'New', radio: 'Radio', podcasts: 'Podcasts', library: 'Library', lyrics: 'Lyrics', party: 'Listening Party', playlist: 'Playlist', collection: 'Collection', genre: 'Genre', artist: 'Artist', album: 'Album', wrapped: 'Replay' };
-    document.title = `${location.pathname === '/library/local' ? 'Local Files' : labels[location.pathname.split('/')[1]] || 'Home'} · Midnight Groups`;
+    document.title = `${location.pathname === '/library/local' ? 'Local Files' : labels[location.pathname.split('/')[1]] || 'Home'} · Zynx Player`;
   }, [location.pathname]);
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || !activeTrack) return;
@@ -2116,7 +2145,7 @@ export default function App() {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: activeTrack.title,
         artist: activeTrack.artist,
-        album: activeTrack.album || 'Midnight Groups',
+        album: activeTrack.album || 'Zynx Player',
         artwork: [
           { src: activeTrack.image || defaultCover, sizes: '512x512', type: 'image/jpeg' },
         ],
@@ -2196,6 +2225,27 @@ export default function App() {
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
+    // Route through the WebAudio EQ/Atmos graph only when enabled AND the
+    // current source is safe to route. Switching route remounts the
+    // element (key change below) because a MediaElementSource can never be
+    // un-routed — a fresh element restores guaranteed direct playback.
+    const desiredRoute: 'direct' | 'fx' = !fxUnavailableRef.current && fxEnabled && audioSrc && isFxRoutableUrl(audioSrc) ? 'fx' : 'direct';
+    const srcChanged = prevAudioSrcRef.current !== audioSrc;
+    prevAudioSrcRef.current = audioSrc;
+    if (desiredRoute !== audioRoute) {
+      // Route switch from a settings toggle (same track): keep position.
+      // On a track change, never carry the old position into the new song.
+      if (!srcChanged && audio.currentTime > 0.5) pendingSeekRef.current = audio.currentTime;
+      setAudioRoute(desiredRoute);
+      return;
+    }
+    if (desiredRoute === 'fx' && !applyAudioFx(audio, eqBands, atmosOn)) {
+      // WebAudio routing unavailable here: stay on direct playback for good
+      // (also prevents a remount loop between the two routes).
+      fxUnavailableRef.current = true;
+      setAudioRoute('direct');
+      return;
+    }
     if (!audioSrc) { audio.pause(); return; }
     if (audio.src !== audioSrc) {
       audio.src = audioSrc;
@@ -2207,12 +2257,23 @@ export default function App() {
         setPlaying(false);
         return;
       }
-      if (error.name !== 'AbortError' && audio.currentSrc === audioSrc) {
+      if (error.name === 'AbortError') {
+        // play() interrupted by load()/src change (common with freshly
+        // created blob URLs for downloaded songs). Retry once shortly —
+        // otherwise the track looks "loaded" but never actually plays.
+        window.setTimeout(() => {
+          if (audioRef.current === audio && audio.src === audioSrc && audio.paused) {
+            audio.play().catch(() => {});
+          }
+        }, 300);
+        return;
+      }
+      if (audio.currentSrc === audioSrc) {
         setPlaying(false);
       }
     });
     else audio.pause();
-  }, [audioSrc, playing]);
+  }, [audioSrc, playing, audioRoute, fxEnabled, eqBands, atmosOn]);
   useEffect(() => {
     if (!activeTrack) { setLyrics(null); setLyricsLoading(false); return; }
     const track = activeTrack;
@@ -2289,8 +2350,16 @@ export default function App() {
   async function saveTrackOffline(track: Track, silent = false, streamUrl?: string) {
     const existing = findMatchingLocalTrack(track, localTracks);
     if (existing) {
-      if (!silent) setToast('Already downloaded');
-      return existing;
+      // A library entry whose audio blob is missing/corrupt must not block
+      // re-downloading forever ("already downloaded" but nothing plays).
+      const existingBlob = await getLocalAudio(existing.id).catch(() => undefined);
+      if (existingBlob && existingBlob.size > 1024) {
+        if (!silent) setToast('Already downloaded');
+        return existing;
+      }
+      await deleteLocalTrack(existing.id).catch(() => {});
+      setLocalTracks((curr) => curr.filter((item) => item.id !== existing.id));
+      if (!streamUrl && !track.previewUrl && existing.previewUrl) streamUrl = existing.previewUrl;
     }
     if (downloadingIds.includes(track.id)) return null;
     setDownloadingIds((curr) => [...curr, track.id]);
@@ -2382,12 +2451,15 @@ export default function App() {
     setQualityOpen(false);
     if (local) {
       setPlaying(false);
-      setAudioSrc('');
       setResolving(true);
       try {
-        const blob = await getLocalAudio(local.id);
+        const storedBlob = await getLocalAudio(local.id);
         if (request !== requestRef.current) return;
-        if (!blob) throw new Error('Local file is missing.');
+        if (!storedBlob || storedBlob.size < 1024) throw new Error('Local file is missing.');
+        // Re-wrap with the proper audio/* MIME: blobs fetched from CDNs are
+        // often typed video/mp4 (or untyped), which some Android WebViews
+        // refuse to play through an <audio> element.
+        const blob = withAudioMime(storedBlob, local.format);
         const url = URL.createObjectURL(blob);
         if (localUrlRef.current) URL.revokeObjectURL(localUrlRef.current);
         localUrlRef.current = url;
@@ -2398,6 +2470,24 @@ export default function App() {
         remember(displayTrack);
       } catch {
         if (request === requestRef.current) {
+          // Downloaded track whose blob went missing/corrupt: re-download
+          // it once from its stored source URL, then play the fresh copy.
+          if (local.previewUrl && !localRedownloadTriedRef.current.has(local.id)) {
+            localRedownloadTriedRef.current.add(local.id);
+            try {
+              const fresh = await cacheTrackForOffline(local, local.previewUrl, []);
+              if (request !== requestRef.current) return;
+              if (fresh) {
+                setLocalTracks((curr) => {
+                  const merged = new Map(curr.map((item) => [item.id, item] as const));
+                  merged.set(fresh.id, fresh);
+                  return [...merged.values()];
+                });
+                void startTrack(fresh);
+                return;
+              }
+            } catch { /* fall through to the stream fallback below */ }
+          }
           if (track.source !== 'local') {
             try {
               const previewUrl = await findPreview(track);
@@ -2580,7 +2670,11 @@ export default function App() {
       setQueueIndex(Math.max(0, list.findIndex((item) => item.id === track.id)));
     } else if (!queue.length) { setQueue([track]); setQueueIndex(0); }
     if (activeTrack?.id === track.id && (audioSrc || engineMode === 'youtube')) {
-      if (sourceInfo?.kind === 'preview' && findMatchingLocalTrack(track, localTracks)) { void startTrack(track); return; }
+      // Prefer a downloaded/local copy over whatever stream is loaded, and
+      // fully restart local playback if the element errored or is paused
+      // on a non-local source.
+      if (findMatchingLocalTrack(track, localTracks)
+        && (sourceInfo?.kind !== 'local' || audioRef.current?.error)) { void startTrack(track); return; }
       if (engineMode === 'youtube') {
         const yt = getYouTubeController();
         if (typeof options?.initialSeek === 'number' && options.initialSeek > 0.5) {
@@ -3067,7 +3161,7 @@ export default function App() {
     const url = buildShareLink(track);
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
-        await navigator.share({ title: `${track.title} · ${track.artist}`, text: `Listen to ${track.title} by ${track.artist} on Midnight Groups`, url });
+        await navigator.share({ title: `${track.title} · ${track.artist}`, text: `Listen to ${track.title} by ${track.artist} on Zynx Player`, url });
         return;
       } catch { /* fall back to copy */ }
     }
@@ -3239,15 +3333,66 @@ export default function App() {
     : audioQuality === 'high'
       ? 'High · 320 kbps'
       : 'Max · FLAC / 320';
+  const equalizerPopover = (
+    <div className="quality-popover eq-popover">
+      <strong>Equalizer · Dolby Atmos</strong>
+      <div className="eq-presets">
+        {Object.entries(EQ_PRESETS).map(([name, values]) => (
+          <button
+            key={name}
+            type="button"
+            className={eqPreset === name ? 'active' : ''}
+            onClick={() => { setEqBands([...values] as EqBands); setEqPreset(name); }}
+          >{name}</button>
+        ))}
+      </div>
+      {EQ_BAND_LABELS.map((label, index) => (
+        <label className="eq-row" key={label}>
+          <span>{label}</span>
+          <input
+            type="range" min={-12} max={12} step={0.5} value={eqBands[index]}
+            aria-label={`${label} Hz band`}
+            onChange={(event) => {
+              const next = [...eqBands] as EqBands;
+              next[index] = Number(event.currentTarget.value);
+              setEqBands(next);
+              setEqPreset('Custom');
+            }}
+          />
+          <b>{eqBands[index] > 0 ? '+' : ''}{eqBands[index]} dB</b>
+        </label>
+      ))}
+      <button
+        type="button"
+        className={`eq-atmos-btn ${atmosOn ? 'active' : ''}`}
+        aria-pressed={atmosOn}
+        onClick={() => {
+          setAtmosOn(!atmosOn);
+          setToast(!atmosOn ? 'Dolby Atmos spatial on' : 'Dolby Atmos off');
+        }}
+      >
+        <Sparkles size={15} />
+        <span>Dolby Atmos<span className="eq-atmos-sub">spatial widening</span></span>
+        <b>{atmosOn ? 'ON' : 'OFF'}</b>
+      </button>
+      <button
+        type="button"
+        className="eq-reset-btn"
+        onClick={() => { setEqBands([...EQ_PRESETS.Flat] as EqBands); setEqPreset('Flat'); setAtmosOn(false); }}
+      >Reset flat</button>
+      <p>EQ &amp; Atmos apply to local files and supported streams; YouTube and some streams play direct. Settings save automatically.</p>
+    </div>
+  );
   const sidebarIndex = path === '/search' || path.startsWith('/genre/') ? 1 : path === '/browse' ? 2 :
     path === '/radio' ? 3 : path === '/podcasts' ? 4 : path.startsWith('/library') || path.startsWith('/playlist/') || path.startsWith('/artist/') || path.startsWith('/album/') ? 5 :
     path === '/lyrics' ? 6 : path === '/party' ? 7 : 0;
   const mobileIndex = path === '/browse' ? 1 : path === '/radio' ? 2 :
+    path === '/party' || path.startsWith('/party/') ? 4 :
     path.startsWith('/library') || path.startsWith('/playlist/') || path.startsWith('/artist/') || path.startsWith('/album/') ? 3 : 0;
   const mobileSearchActive = path === '/search' || path.startsWith('/genre/');
 
   const mobileNavItems = useMemo(
-    () => [navItems[0], navItems[2], navItems[3], { label: 'Library', to: '/library', icon: Library }],
+    () => [navItems[0], navItems[2], navItems[3], { label: 'Library', to: '/library', icon: Library }, { label: 'Party', to: '/party', icon: Users }],
     [],
   );
   const [mobileDragIndex, setMobileDragIndex] = useState<number | null>(null);
@@ -3331,7 +3476,7 @@ export default function App() {
       setPlaying((value) => !value);
       return;
     }
-    if (!audioSrc) { void startTrack(activeTrack); return; }
+    if (!audioSrc || audioRef.current?.error) { void startTrack(activeTrack); return; }
     setPlaying((value) => !value);
   };
   const seek = (value: number) => {
@@ -3601,7 +3746,7 @@ export default function App() {
       } as CSSProperties}
     >
     <aside className={`sidebar ${collapsed ? 'sidebar-collapsed' : ''}`}>
-      <div className="sidebar-brand"><Link to="/" className="brand" title="Midnight Groups"><img src={logoUrl} alt="" /><span>Midnight Groups</span></Link>
+      <div className="sidebar-brand"><Link to="/" className="brand" title="Zynx Player"><img src={logoUrl} alt="" /><span>Zynx Player</span></Link>
         <button className="icon-button collapse-button" type="button" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed(!collapsed)}>
           {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button></div>
       <nav
@@ -3639,7 +3784,7 @@ export default function App() {
           );
         })}
       </div>
-      <div className="sidebar-bottom"><span className="sidebar-divider" /><span className="sidebar-credit">Midnight Groups</span></div>
+      <div className="sidebar-bottom"><span className="sidebar-divider" /><span className="sidebar-credit">Zynx Player</span></div>
     </aside>
 
     <main className="main-scroll" ref={mainRef} onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 12)}>
@@ -3647,7 +3792,7 @@ export default function App() {
         <div className="topbar-left"><div className="history-buttons">
           <button type="button" className="history-button" aria-label="Back" onClick={() => navigate(-1)}><ChevronLeft size={20} /></button>
           <button type="button" className="history-button" aria-label="Forward" onClick={() => navigate(1)}><ChevronRight size={20} /></button></div>
-          <Link className="mobile-brand brand" to="/"><img src={logoUrl} alt="" /><span>Midnight Groups</span></Link></div>
+          <Link className="mobile-brand brand" to="/"><img src={logoUrl} alt="" /><span>Zynx Player</span></Link></div>
         <div className="topbar-right">
           <div className="popover-parent">
             <button
@@ -3700,7 +3845,7 @@ export default function App() {
       <div key={path} className="page-transition-stage">{content}</div>
     </main>
 
-    <audio ref={audioRef} preload="metadata" onTimeUpdate={(event) => {
+    <audio key={audioRoute} ref={audioRef} preload="metadata" onTimeUpdate={(event) => {
       if (seekDragRef.current) return;
       const time = event.currentTarget.currentTime;
       setCurrentTime((previous) => Math.abs(previous - time) < 0.26 ? previous : time);
@@ -3719,6 +3864,13 @@ export default function App() {
       onEnded={() => nextTrack(true)}
       onError={(event) => {
         if (audioSrc && event.currentTarget.currentSrc === audioSrc) {
+          // Local/downloaded tracks must never be silently swapped for an
+          // online stream (or dead-ended) by the stream fallback below.
+          if (sourceInfo?.kind === 'local' || audioSrc.startsWith('blob:')) {
+            setPlaying(false);
+            setToast('Local file could not play — tap download again to fetch a fresh copy');
+            return;
+          }
           if (activeTrack && fallbackRetriedRef.current !== activeTrack.id) {
             fallbackRetriedRef.current = activeTrack.id;
             void resolveFullTrackStream({ ...activeTrack, previewUrl: undefined }).then((resolved) => {
@@ -3877,6 +4029,15 @@ export default function App() {
               <small>MP3 - 128 kbps</small>
             </button></div>}
         </div>
+        <div className="popover-parent eq-parent">
+          <button className={`icon-button ${fxEnabled ? 'control-active' : ''}`} type="button"
+            aria-label="Equalizer and Dolby Atmos" aria-expanded={eqOpen}
+            title={atmosOn ? 'Equalizer · Dolby Atmos on' : 'Equalizer · Dolby Atmos'}
+            onClick={() => { setEqOpen(!eqOpen); setQualityOpen(false); }}>
+            <SlidersHorizontal size={18} />
+          </button>
+          {eqOpen && equalizerPopover}
+        </div>
         <button
           className={`icon-button ${path === '/lyrics' || lyricsStudioOpen ? 'control-active' : ''}`}
           type="button"
@@ -3995,10 +4156,10 @@ export default function App() {
           <span className="now-swipe-pill" />
         </div>
         <div className="now-header">
-          <button className="np-circle-btn" type="button" title="Minimize to mini-player" aria-label="Minimize to mini-player" onClick={() => setNowOpen(false)}>
+          <button className="np-circle-btn" type="button" title="Minimize to mini-player" aria-label="Minimize to mini-player" onClick={() => { setNowOpen(false); setEqOpen(false); }}>
             <ChevronDown size={22} />
           </button>
-          <span className="brand"><img src={logoUrl} alt="" /><span>Midnight Groups</span></span>
+          <span className="brand"><img src={logoUrl} alt="" /><span>Zynx Player</span></span>
           {activeTrack ? <TrackMenu track={activeTrack} actions={actions} /> : <button className="icon-button" type="button" aria-label="Close" onClick={() => setNowOpen(false)}><X size={22} /></button>}
         </div>
         {activeTrack ? <><div className="now-mode-switch" role="tablist" aria-label="View">
@@ -4087,6 +4248,13 @@ export default function App() {
                   <button type="button" className="now-quality-badge quality-lossless" onClick={cycleAudioQuality}>
                     <AudioLines size={15} /> {qualityLabel}
                   </button>
+                  <div className="popover-parent eq-parent">
+                    <button type="button" className={`now-quality-badge ${fxEnabled ? 'control-active' : ''}`} aria-label="Equalizer and Dolby Atmos"
+                      aria-expanded={eqOpen} onClick={() => { setEqOpen(!eqOpen); setQualityOpen(false); }}>
+                      <SlidersHorizontal size={14} /> EQ{atmosOn ? ' · Atmos' : ''}
+                    </button>
+                    {eqOpen && equalizerPopover}
+                  </div>
                   <button type="button" className="now-quality-badge" onClick={cyclePlaybackSpeed} title="Playback Speed">
                     <Gauge size={14} /> {playbackRate}x
                   </button>

@@ -49,7 +49,7 @@ img { display: block; max-width: 100%; }
 .sidebar { position: relative; z-index: 8; display: flex; flex: 0 0 256px; flex-direction: column; height: 100%; padding: 16px 12px 104px; border-right: 1px solid var(--glass-border); background: rgba(29, 10, 17, .68); box-shadow: inset -1px 0 rgba(255, 221, 226, .045); backdrop-filter: blur(24px) saturate(140%); transition: flex-basis .25s ease, padding .25s ease; }
 .sidebar-brand { display: flex; align-items: center; justify-content: space-between; height: 38px; padding: 0 8px; margin-bottom: 18px; }
 .brand { display: inline-flex; align-items: center; gap: 9px; white-space: nowrap; font-size: 17px; font-weight: 800; letter-spacing: -.045em; }
-.brand img { width: 28px; height: 28px; object-fit: contain; }
+.brand img { width: 28px; height: 28px; object-fit: cover; border-radius: 7px; }
 .icon-button { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 34px; height: 34px; border: 0; border-radius: 8px; color: var(--muted); background: transparent; transition: color .18s ease, background .18s ease, transform .18s ease; }
 .icon-button:hover { color: #fff; background: rgba(223, 105, 124, .14); }
 .icon-button:active { transform: scale(.94); }
@@ -947,7 +947,7 @@ input[type='range']:hover::-moz-range-thumb { opacity: 1; }
     top: 5px;
     bottom: 5px;
     left: 5px;
-    width: calc((100% - 10px) / 4);
+    width: calc((100% - 10px) / 5);
     border: 1px solid rgba(255, 255, 255, .22);
     border-radius: 23px;
     background: linear-gradient(165deg, rgba(255, 255, 255, .13) 0%, rgba(255, 255, 255, .04) 55%, rgba(255, 255, 255, .07) 100%);
@@ -4051,4 +4051,116 @@ button > svg {
 
 .player-bar {
   transform: translateZ(0);
+}
+
+/* Equalizer + Dolby Atmos popover (player bar & Now Playing) */
+.eq-popover {
+  width: min(340px, 92vw);
+  max-height: 78vh;
+  overflow-y: auto;
+  padding: 16px;
+  z-index: 220;
+}
+.eq-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 14px;
+}
+.eq-presets button {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.eq-presets button.active {
+  background: var(--green, #1db954);
+  color: #06130a;
+  font-weight: 700;
+  border-color: transparent;
+}
+.eq-row {
+  display: grid;
+  grid-template-columns: 34px 1fr 52px;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0;
+  font-size: 12px;
+}
+.eq-row input[type='range'] {
+  width: 100%;
+  accent-color: var(--green, #1db954);
+}
+.eq-row b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.eq-atmos-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-top: 14px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.eq-atmos-btn span {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.eq-atmos-sub {
+  font-size: 11px;
+  font-weight: 400;
+  opacity: 0.65;
+}
+.eq-atmos-btn.active {
+  background: linear-gradient(135deg, #7b2ff7, var(--green, #1db954));
+  color: #fff;
+  border-color: transparent;
+}
+.eq-reset-btn {
+  width: 100%;
+  margin-top: 8px;
+  padding: 9px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.eq-popover p {
+  margin: 10px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+  opacity: 0.65;
+}
+.eq-parent { position: relative; }
+
+/* Mobile: Now Playing popovers can overflow the right edge — anchor them
+   inside the viewport (the overlay parent is fixed full-screen). */
+@media (max-width: 760px) {
+  .now-overlay .eq-popover,
+  .now-overlay .quality-popover {
+    position: fixed;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    bottom: 96px;
+    top: auto;
+  }
 }

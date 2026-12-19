@@ -1,6 +1,6 @@
 {
-  "name": "Midnight Groups Music",
-  "short_name": "Midnight Groups",
+  "name": "Zynx Player",
+  "short_name": "Zynx Player",
   "description": "Always-on online & offline music player with live search, lossless playback, and word-by-word synced lyrics.",
   "start_url": "/",
   "scope": "/",
@@ -10,10 +10,10 @@
   "orientation": "portrait-primary",
   "icons": [
     {
-      "src": "/brand/midnight-mark.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "src": "/brand/zynx-player.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }

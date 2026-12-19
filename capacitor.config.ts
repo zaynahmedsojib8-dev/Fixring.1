@@ -4,7 +4,7 @@ const config: CapacitorConfig = {
   // Existing Vite production output (see vite.config.ts build.outDir).
   webDir: 'site',
   appId: 'com.midnightgroups.music',
-  appName: 'Midnight Groups Music',
+  appName: 'Zynx Player',
   server: {
     // The bundled web app is served from https://localhost inside the APK.
     // Do NOT set server.url here: the app must work from its bundled assets,

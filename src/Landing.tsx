@@ -585,7 +585,7 @@ export function LandingView({ actions }: { actions: LandingActions }) {
       <header className={`landing-nav ${scrolled ? 'is-scrolled' : ''}`}>
         <button type="button" className="landing-brand" onClick={() => navigate('/')}>
           <img src={logoUrl} alt="" />
-          <span>Midnight Groups</span>
+          <span>Zynx Player</span>
         </button>
         <div className="landing-nav-right">
           <span className="landing-dots" aria-hidden="true">····</span>
@@ -696,7 +696,7 @@ export function LandingView({ actions }: { actions: LandingActions }) {
         <EditorialText
           inView={linerIn}
           segments={[
-            { kind: 'text', words: 'Midnight Groups is a music player that doesn’t want anything from you. No ads between songs' },
+            { kind: 'text', words: 'Zynx Player is a music player that doesn’t want anything from you. No ads between songs' },
             { kind: 'img', src: topHits[0]?.image || defaultCover },
             { kind: 'text', words: 'no paywall on lossless, no cap on skips. Just every song you’ve ever loved' },
             { kind: 'img', src: trending[1]?.image || defaultCover },
@@ -737,7 +737,7 @@ export function LandingView({ actions }: { actions: LandingActions }) {
           </div>
           <div className="cta-foot">
             <img src={logoUrl} alt="" />
-            <span>Midnight Groups · full tracks · no ads, ever</span>
+            <span>Zynx Player · full tracks · no ads, ever</span>
             <span className="cta-check"><Check size={13} /> Lossless</span>
             <span className="cta-check"><Headphones size={13} /> Synced listening</span>
           </div>
