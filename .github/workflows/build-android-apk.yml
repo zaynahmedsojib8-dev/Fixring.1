@@ -55,10 +55,45 @@ jobs:
           npm run build:app
           npx cap sync android
 
-      - name: Build debug APK
+      - name: Accept Android SDK licenses
         run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager --list_installed || true
+
+      - name: Build debug APK
+        id: build-debug
+        run: |
+          set -o pipefail
           cd android
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleDebug --stacktrace 2>&1 | tee "$GITHUB_WORKSPACE/gradle-debug.log"
+
+      # Surface the failure reason as annotations + job summary. (CI logs are
+      # not always reachable from every environment; annotations are.)
+      - name: Report Gradle failure details
+        if: failure() && steps.build-debug.outcome == 'failure'
+        run: |
+          {
+            echo "## Gradle debug build failed"
+            echo '```'
+            grep -n -A 30 "What went wrong" "$GITHUB_WORKSPACE/gradle-debug.log" | head -60
+            echo "... tail of log ..."
+            tail -n 60 "$GITHUB_WORKSPACE/gradle-debug.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep -n -A 12 "What went wrong" "$GITHUB_WORKSPACE/gradle-debug.log" | head -40 | while IFS= read -r line; do
+            echo "::error title=Gradle failure::$line"
+          done
+          tail -n 25 "$GITHUB_WORKSPACE/gradle-debug.log" | while IFS= read -r line; do
+            echo "::error title=Gradle log tail::$line"
+          done
+
+      - name: Upload Gradle log on failure
+        if: failure() && steps.build-debug.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-debug-log
+          path: gradle-debug.log
+          if-no-files-found: ignore
 
       - name: Verify debug APK exists
         run: |
