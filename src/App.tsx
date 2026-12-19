@@ -1950,6 +1950,8 @@ export default function App() {
   const pipDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
   const miniDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
   const nowSwipeStartRef = useRef<number | null>(null);
+  const nowSwipePendingRef = useRef(0);
+  const nowSwipeRafRef = useRef<number | null>(null);
   const [queue, setQueue] = useState<Track[]>([]);
   const [queueIndex, setQueueIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -4192,15 +4194,25 @@ export default function App() {
           }}
           onPointerMove={(e) => {
             if (nowSwipeStartRef.current === null) return;
-            const dy = Math.max(0, e.clientY - nowSwipeStartRef.current);
-            setNowSwipeY(dy);
+            nowSwipePendingRef.current = Math.max(0, e.clientY - nowSwipeStartRef.current);
+            if (nowSwipeRafRef.current === null) {
+              nowSwipeRafRef.current = window.requestAnimationFrame(() => {
+                nowSwipeRafRef.current = null;
+                setNowSwipeY(nowSwipePendingRef.current);
+              });
+            }
           }}
           onPointerUp={(e) => {
             if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-            if (nowSwipeY > 95) {
+            if (nowSwipeRafRef.current !== null) {
+              window.cancelAnimationFrame(nowSwipeRafRef.current);
+              nowSwipeRafRef.current = null;
+            }
+            if (nowSwipePendingRef.current > 95) {
               closeNowPlaying();
             }
             setNowSwipeY(0);
+            nowSwipePendingRef.current = 0;
             nowSwipeStartRef.current = null;
           }}
         >

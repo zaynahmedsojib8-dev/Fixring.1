@@ -402,8 +402,52 @@ async function fetchFullMusicOnce(term: string, signal?: AbortSignal): Promise<T
       })
       .filter((t): t is Track => Boolean(t));
   } catch {
+    // Fall through to the official JioSaavn search below
+  }
+
+  // Official JioSaavn search fallback: direct media_url full streams,
+  // only trusted downstream after title/artist verification.
+  try {
+    const params = new URLSearchParams({
+      __call: 'search.getResults',
+      q: term,
+      _format: 'json',
+      _marker: '0',
+      api_version: '6',
+    });
+    const res = await fetch(`https://www.jiosaavn.com/api.php?${params}`, { signal });
+    if (!res.ok) return [];
+    const json = (await res.json()) as { results?: Record<string, unknown>[] };
+    const decode = (v: unknown) => String(v ?? '')
+      .replace(/&quot;/g, '"')
+      .replace(/&#039;|&apos;|&#x27;/g, "'")
+      .replace(/&amp;/g, '&');
+    return (json.results || [])
+      .map((item): Track | null => {
+        const url = typeof item.media_url === 'string' ? item.media_url : '';
+        const title = decode(item.title || item.name);
+        if (!url.startsWith('http') || !title) return null;
+        const artist = decode(item.primary_artists || item.singers || item.subtitle) || 'Unknown Artist';
+        const image = decode(item.image).replace(/150x150/g, '500x500');
+        const songId = String(item.id || '');
+        return {
+          id: songId ? `saavn-${songId}` : `saavn-${albumFallbackKey(title, artist)}`,
+          title,
+          artist,
+          album: decode(item.album),
+          image: image || defaultCover,
+          previewUrl: url,
+          duration: Number(item.duration) || undefined,
+        };
+      })
+      .filter((song): song is Track => Boolean(song));
+  } catch {
     return [];
   }
+}
+
+function albumFallbackKey(title: string, artist: string): string {
+  return `${title}:${artist}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 48);
 }
 
 async function fetchFullMusicTracks(term: string, signal?: AbortSignal): Promise<Track[]> {
@@ -620,35 +664,43 @@ export async function resolveFullTrackStream(
   } catch {
     // Fall back to catalog search below
   }
-  const fallbackUrl = (await (async () => {
-    const results = await fetchFullMusicTracks(`${track.title} ${track.artist}`).catch(() => []);
-    const title = normalize(track.title);
-    const artist = normalize(track.artist);
-    const fullLength = results.filter((song) => isFullLengthStream(song.previewUrl));
-    const pool = fullLength.length > 0 ? fullLength : results;
-    // Strict match: never return a different song. Verify title/artist similarity before accepting.
-    const similarity = (a: string, b: string) => {
-      const setA = new Set(a.split(' ').filter(Boolean));
-      const wordsB = b.split(' ').filter(Boolean);
-      if (!setA.size || !wordsB.length) return 0;
-      let hits = 0;
-      for (const word of wordsB) if (setA.has(word)) hits++;
-      return hits / Math.max(setA.size, wordsB.length);
-    };
-    const exact = pool.find((song) => normalize(song.title) === title && normalize(song.artist).includes(artist));
-    const close = pool.find((song) => normalize(song.title).includes(title) || title.includes(normalize(song.title)));
-    const strongFallback = pool.find((song) => {
-      const tScore = similarity(normalize(song.title), title);
-      const aScore = similarity(normalize(song.artist), artist);
-      return (tScore >= 0.5 && (!artist || aScore >= 0.3)) || (artist && aScore >= 0.72 && tScore >= 0.22);
-    });
-    const match = exact || close || strongFallback;
-    const url = match?.previewUrl || track.previewUrl;
-    if (isFullLengthStream(url) || !url) return url;
-    // Never hand back a 30-second preview when a full-length stream exists in the catalog
-    return fullLength[0]?.previewUrl || url;
-  })());
-  return { url: absoluteApiUrl(fallbackUrl), duration: track.duration, image: track.image };
+  // Catalog hunt across several phrasings. CRITICAL: only a verified
+  // title+artist match may replace the requested song's stream - handing
+  // back an unverified result plays somebody else's song under this
+  // song's title/artwork.
+  const queries = [...new Set(
+    [`${track.title} ${track.artist}`, track.title, `${track.artist} ${track.title}`]
+      .map((q) => q.trim())
+      .filter(Boolean),
+  )];
+  const durationCompatible = (candidate: Track) => {
+    const a = candidate.duration || 0;
+    const b = track.duration || 0;
+    if (a < 30 || b < 30) return true;
+    const diff = Math.abs(a - b);
+    return diff <= 20 || diff <= b * 0.12;
+  };
+  const durationGap = (candidate: Track) => {
+    const a = candidate.duration || 0;
+    const b = track.duration || 0;
+    return a > 0 && b > 0 ? Math.abs(a - b) : 9999;
+  };
+  for (const query of queries) {
+    const results = await fetchFullMusicTracks(query).catch(() => [] as Track[]);
+    const verified = results
+      .filter((song) => isFullLengthStream(song.previewUrl) && isLikelySameSong(song, track) && durationCompatible(song))
+      .sort((x, y) => durationGap(x) - durationGap(y));
+    if (verified[0]?.previewUrl) {
+      return {
+        url: absoluteApiUrl(verified[0].previewUrl),
+        duration: verified[0].duration || track.duration,
+        image: track.image && track.image !== defaultCover ? track.image : verified[0].image,
+      };
+    }
+  }
+  // No verified full-length stream: keep the requested song's own preview
+  // (correct song) instead of gambling on an unverified match.
+  return { url: absoluteApiUrl(track.previewUrl), duration: track.duration, image: track.image };
 }
 
 export async function findPreview(track: Track): Promise<string | undefined> {
@@ -685,8 +737,9 @@ export async function lookupTrackMetadata(title: string, artist?: string, rawFil
           || (sTitle === normArtist && sArtist.includes(normTitle));
       }
       return normTitle ? sTitle === normTitle || sTitle.includes(normTitle) || normTitle.includes(sTitle) : false;
-    }) || results[0];
+    }) || null;
 
+    if (!best) return null;
     return {
       title: best.title,
       artist: best.artist,

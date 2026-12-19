@@ -4313,3 +4313,17 @@ button > svg {
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
+
+/* ---- Performance: heavy full-screen blurs make touch/scroll jank on
+   low-end Android WebViews. Same look, fraction of the GPU cost. ---- */
+.now-backdrop {
+  filter: blur(28px) brightness(.52) saturate(1.35) !important;
+}
+.player-bar {
+  backdrop-filter: blur(14px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(150%) !important;
+}
+.now-content {
+  backdrop-filter: blur(12px) saturate(130%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(130%) !important;
+}
