@@ -19,7 +19,8 @@ Android WebView app.
 ## Prerequisites (local build)
 
 - Node.js 22 (`nvm use` reads `.nvmrc`)
-- JDK 17
+- JDK 21 (Capacitor 8's Android library compiles at Java 21 source level;
+  Android Studio's bundled JetBrains Runtime works)
 - Android Studio (current stable) **or** the Android SDK command-line tools
   with `platforms;android-36` and `build-tools;36.0.0` installed
 
