@@ -4363,3 +4363,45 @@ button > svg {
 .party-profile-badge { flex: none; padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(74,222,128,.4); background: rgba(74,222,128,.12); color: #86efac; font-size: 10px; font-weight: 900; letter-spacing: .08em; }
 .party-profile-badge.is-guest { border-color: rgba(251,191,36,.4); background: rgba(251,191,36,.12); color: #fcd34d; }
 .party-profile-logout { color: #fda4af !important; }
+
+/* ---- Perf pass: backdrop blurs on large/scrolling/fixed surfaces are the
+   main touch-jank source on Android WebViews (the GPU re-blurs the whole
+   area every scroll/swipe frame). Small transient popovers/modals keep
+   their blur; big surfaces get a solid translucent background instead. ---- */
+.topbar, .player-bar, .sidebar, .shelf, .poster-card, .media-card, .mood-tile,
+.category-card, .artist-card, .library-tile, .station-card, .detail-hero, .genre-hero,
+.artist-hero, .wrapped-hero, .browse-hero, .page-intro, .page-title, .home-heading,
+.segmented, .connection-pill, .history-button, .poster-copy, .category-card span,
+.search-field, .suggestion-chip, .top-result, .outline-button, .now-content,
+.party-code-gate-overlay {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.topbar { background: rgba(24, 9, 15, .94) !important; }
+.player-bar { background: rgba(13, 10, 13, .92) !important; }
+.now-content { background: rgba(32, 10, 19, .84) !important; }
+.party-code-gate-overlay { background: rgba(8, 3, 6, .8) !important; }
+.poster-copy { background: rgba(25, 8, 15, .74) !important; }
+/* Cheaper large-area image blurs (same look, far less GPU per frame). */
+.poster-blur { filter: blur(10px) brightness(.63) saturate(1.3) !important; }
+.now-backdrop { filter: blur(14px) brightness(.5) saturate(1.5) !important; }
+.artist-hero-image { filter: blur(8px) brightness(.8) !important; }
+/* Constant full-screen orb animations burn the compositor every frame even
+   when idle. Static gradients look identical — stop the perpetual motion. */
+.app-shell::before, .app-shell::after { animation: none !important; }
+.np-ambient-orb-1, .np-ambient-orb-2, .np-ambient-orb-3 {
+  animation: none !important;
+  filter: blur(22px) saturate(1.6) brightness(1.05) !important;
+}
+/* Faster taps: kill double-tap zoom delay on every control. */
+button, a, input, select, textarea, label, [role="button"] { touch-action: manipulation; }
+.poster-rail, .media-rail {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scroll-behavior: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-shell::before, .app-shell::after,
+  .np-ambient-orb-1, .np-ambient-orb-2, .np-ambient-orb-3,
+  .party-vinyl-art.is-spinning { animation: none !important; }
+}

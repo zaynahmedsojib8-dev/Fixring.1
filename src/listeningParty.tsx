@@ -278,7 +278,7 @@ export function ListeningPartyView({
   useEffect(() => () => { voiceManagerRef.current?.leave(); }, []);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    chatEndRef.current?.scrollIntoView({ behavior: 'auto' });
   }, [messages.length]);
 
   // Always land at the top of the party page when entering — no scroll-hunting

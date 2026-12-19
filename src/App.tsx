@@ -302,7 +302,7 @@ function Poster({ eyebrow, title, subtitle, image, kind, onClick }: {
       {image ? (
         <>
           <div className="poster-blur" style={{ backgroundImage: `url("${image}")` }} />
-          <img src={image} alt="" className="poster-image" />
+          <img src={image} alt="" className="poster-image" loading="lazy" decoding="async" />
         </>
       ) : kind === 'podcast' ? (
         <Mic2 className="poster-symbol" size={80} strokeWidth={1.7} />
@@ -327,7 +327,7 @@ function MediaCard({ track, list, actions }: { track: Track; list: Track[]; acti
       <div className="media-cover-wrap">
         <button className="media-cover" type="button" onClick={() => actions.play(track, list)}
           aria-label={`Play ${track.title} by ${track.artist}`}>
-          <img src={track.image || defaultCover} alt="" loading="lazy" onError={handleImgError} />
+          <img src={track.image || defaultCover} alt="" loading="lazy" decoding="async" onError={handleImgError} />
           <span className="media-play"><Play size={21} fill="currentColor" strokeWidth={1.7} /></span>
         </button>
         <TrackMenu track={track} actions={actions} className="media-menu" />
@@ -409,7 +409,7 @@ function TrackTable({ tracks, actions, onRemove }: {
               type="button"
               onClick={() => (actions.selectMode ? actions.toggleSelectTrack(track) : actions.play(track, tracks))}
             >
-              <span className="song-thumb"><img src={track.image || defaultCover} alt="" loading="lazy" onError={handleImgError} />
+              <span className="song-thumb"><img src={track.image || defaultCover} alt="" loading="lazy" decoding="async" onError={handleImgError} />
                 <span><Play size={16} fill="currentColor" /></span></span>
               <span className="song-identity">
                 <strong>{track.title}</strong>
@@ -2098,6 +2098,7 @@ export default function App() {
   const [cachingOffline, setCachingOffline] = useState(false);
   const [downloadingIds, setDownloadingIds] = useState<string[]>([]);
   const pendingSeekRef = useRef<number | null>(null);
+  const lastMediaPosRef = useRef(-10);
   const fallbackRetriedRef = useRef<string | null>(null);
   const localRedownloadTriedRef = useRef<Set<string>>(new Set());
   const seekDragRef = useRef(false);
@@ -2116,6 +2117,23 @@ export default function App() {
     };
   }, []);
 
+  // Tap outside closes header/player popovers (account, network, quality,
+  // speed). Toggles all live inside .popover-parent, so they are unaffected;
+  // clicks inside the popovers themselves are also ignored here.
+  useEffect(() => {
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target || typeof target.closest !== 'function') return;
+      if (target.closest('.popover-parent, .quality-popover, .eq-popover, .header-popover')) return;
+      setAccountOpen(false);
+      setNotificationsOpen(false);
+      setNetworkPopoverOpen(false);
+      setQualityOpen(false);
+      setSpeedOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
+  }, []);
   useEffect(() => { safeSaveStorage('octave-demo-liked', liked); }, [liked]);
   useEffect(() => {
     safeSaveStorage('octave-demo-playlists', playlists);
@@ -2285,6 +2303,9 @@ export default function App() {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || !activeTrack) return;
     try {
       if (Number.isFinite(duration) && duration > 0 && Number.isFinite(currentTime)) {
+        // Throttle: setPositionState every ~0.26s tick is wasted IPC work.
+        if (Math.abs(currentTime - lastMediaPosRef.current) < 2) return;
+        lastMediaPosRef.current = currentTime;
         navigator.mediaSession.setPositionState({
           duration: Math.max(duration, currentTime),
           playbackRate: playbackRate || 1,
@@ -4023,6 +4044,9 @@ export default function App() {
 
     <audio key={audioRoute} ref={audioRef} preload="metadata" onTimeUpdate={(event) => {
       if (seekDragRef.current) return;
+      // Backgrounded (app minimised/screen off): skip the ~4x/s whole-app
+      // re-render — position resyncs within a tick when visible again.
+      if (typeof document !== 'undefined' && document.hidden) return;
       const time = event.currentTarget.currentTime;
       setCurrentTime((previous) => Math.abs(previous - time) < 0.26 ? previous : time);
     }}
