@@ -33,7 +33,7 @@ public class MicPermissionPlugin extends Plugin {
             ret.put("granted", true);
             call.resolve(ret);
         } else {
-            requestPermission(call, "mic");
+            requestPermissionForAlias("mic", call, "micPermissionCallback");
         }
     }
 
