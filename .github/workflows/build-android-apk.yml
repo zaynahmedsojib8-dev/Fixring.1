@@ -38,6 +38,9 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Set up Gradle (dependency cache)
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Set up Android SDK (platform 36, matching android/variables.gradle)
         uses: android-actions/setup-android@v3
         with:
@@ -67,7 +70,18 @@ jobs:
         run: |
           set -o pipefail
           cd android
-          ./gradlew assembleDebug --stacktrace 2>&1 | tee "$GITHUB_WORKSPACE/gradle-debug.log"
+          # Retry: dependency resolution against Maven Central/Google can
+          # flake transiently ("Could not resolve ..."). Each attempt
+          # reuses the Gradle cache from setup-gradle / previous attempt.
+          for attempt in 1 2 3; do
+            echo "Gradle assembleDebug attempt $attempt/3"
+            if ./gradlew assembleDebug --stacktrace 2>&1 | tee "$GITHUB_WORKSPACE/gradle-debug.log"; then
+              exit 0
+            fi
+            echo "Attempt $attempt failed; retrying in 15s..."
+            sleep 15
+          done
+          exit 1
 
       # Surface the failure reason as annotations + job summary. (CI logs are
       # not always reachable from every environment; annotations are.)
@@ -155,8 +169,16 @@ jobs:
       - name: Build signed release APK
         if: steps.signing.outputs.present == 'true'
         run: |
+          set -o pipefail
           cd android
-          ./gradlew assembleRelease --stacktrace
+          for attempt in 1 2 3; do
+            if ./gradlew assembleRelease --stacktrace; then
+              break
+            fi
+            echo "Release attempt $attempt failed; retrying in 15s..."
+            sleep 15
+            if [ "$attempt" = "3" ]; then exit 1; fi
+          done
           ls -lh app/build/outputs/apk/release/app-release.apk
 
       - name: Upload release APK artifact
