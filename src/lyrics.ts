@@ -249,7 +249,7 @@ export async function fetchLyrics(track: Track, signal: AbortSignal): Promise<Ly
   // without a timeout the lyrics UI spins forever. Combine the caller's
   // signal with a 12s deadline for every fetch below.
   const timeoutController = new AbortController();
-  window.setTimeout(() => timeoutController.abort(), 12000);
+  window.setTimeout(() => timeoutController.abort(), 9000);
   if (signal.aborted) {
     timeoutController.abort();
   } else {
@@ -445,13 +445,16 @@ export async function fetchLyrics(track: Track, signal: AbortSignal): Promise<Ly
     return null;
   };
 
-  const [lrcRes, octRes] = await Promise.all([fetchLrcLibBest(), fetchOctaveBest()]);
+  // First source to return lyrics wins - waiting for BOTH made the UI
+  // spin until the slower source finished (users saw endless loading).
+  const lrcPromise = fetchLrcLibBest();
+  const octPromise = fetchOctaveBest();
+  const first = await Promise.race([
+    lrcPromise.then((r) => ({ r, other: octPromise })),
+    octPromise.then((r) => ({ r, other: lrcPromise })),
+  ]);
   if (signal.aborted) return null;
-
-  if (lrcRes && octRes) {
-    // Prefer LRCLIB if its duration matches the playing audio track much closer than Octave
-    if (lrcRes.durationDiff + 4 < octRes.durationDiff) return lrcRes.parsed;
-    return octRes.parsed;
-  }
-  return lrcRes?.parsed || octRes?.parsed || null;
+  if (first.r?.parsed) return first.r.parsed;
+  const otherRes = await first.other.catch(() => null);
+  return otherRes?.parsed || null;
 }

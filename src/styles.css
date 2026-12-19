@@ -4327,3 +4327,8 @@ button > svg {
   backdrop-filter: blur(12px) saturate(130%) !important;
   -webkit-backdrop-filter: blur(12px) saturate(130%) !important;
 }
+
+/* ---- Lyrics tab glitch + overlay polish ---- */
+.now-content { transition: padding .28s ease !important; }
+.now-overlay { animation: nowFadeIn .18s ease both; }
+@keyframes nowFadeIn { from { opacity: 0; } to { opacity: 1; } }
