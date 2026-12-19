@@ -1,0 +1,16 @@
+{
+  "name": "zynx-database-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zynx Player user database admin viewer (separate small Capacitor app)",
+  "scripts": {
+    "sync": "cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.7.1",
+    "@capacitor/core": "8.7.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.7.1"
+  }
+}
