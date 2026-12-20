@@ -662,6 +662,78 @@ export async function searchSongs(
   return sorted;
 }
 
+
+type SaavnMirrorItem = {
+  name?: string;
+  title?: string;
+  duration?: number;
+  artists?: { primary?: { name?: string }[] };
+  primaryArtists?: (string | { name?: string })[];
+  artist?: string;
+  downloadUrl?: { quality?: string; url?: string }[];
+  image?: string | { url?: string }[];
+};
+
+async function fetchJsonAny(url: string): Promise<unknown> {
+  const native = await nativeGetJson<unknown>(url, 8000).catch(() => null);
+  if (native) return native;
+  try {
+    const res = await fetch(url);
+    if (res.ok) return await res.json();
+  } catch { /* ignore */ }
+  return null;
+}
+
+/**
+ * Device-direct JioSaavn mirror lane: searches the public Saavn mirrors
+ * straight from the phone (native HTTP in the APK), so full songs play
+ * even before the Netlify backend is redeployed with the new resolver.
+ * Only a title/artist match whose duration proves it is the full song
+ * (not a 30-second preview) is accepted.
+ */
+async function resolveViaSaavnMirrors(track: Track, bitrate: '128' | '320') {
+  const query = `${track.title} ${track.artist}`.trim();
+  const bases = ['https://jiosaavn-api-priv.vercel.app', 'https://saavn.dev'];
+  const settled = await Promise.allSettled(bases.map(async (base) => {
+    const data = (await fetchJsonAny(`${base}/api/search/songs?query=${encodeURIComponent(query)}&page=1&limit=10`)) as { results?: SaavnMirrorItem[] } | null;
+    const items = Array.isArray(data?.results) ? data.results : [];
+    const candidates: { url: string; duration: number; image?: string; scoreTrack: Track }[] = [];
+    for (const item of items) {
+      const title = item?.name || item?.title || '';
+      const primary = item?.artists?.primary || [];
+      const artist = primary.map((a) => a?.name || '').filter(Boolean).join(', ')
+        || (Array.isArray(item?.primaryArtists) ? item.primaryArtists.map((a) => (typeof a === 'string' ? a : a?.name || '')).filter(Boolean).join(', ') : '')
+        || item?.artist || '';
+      const downloads = Array.isArray(item?.downloadUrl) ? item.downloadUrl : [];
+      const wanted = bitrate === '128' ? '128' : '320';
+      const pick = downloads.find((d) => String(d?.quality || '').includes(wanted))
+        || downloads.find((d) => String(d?.quality || '').includes('320'))
+        || downloads[downloads.length - 1];
+      const url = pick?.url && !String(pick.url).includes('encrypted') ? String(pick.url) : '';
+      const duration = Number(item?.duration || 0) || 0;
+      const imageRaw = item?.image;
+      const image = Array.isArray(imageRaw) ? imageRaw[imageRaw.length - 1]?.url : imageRaw;
+      if (!title || !url) continue;
+      candidates.push({ url, duration, image, scoreTrack: { ...track, title, artist, duration } });
+    }
+    const verified = candidates.filter((c) => isLikelySameSong(c.scoreTrack, track) && isVerifiedFullDuration(c.duration, track.duration));
+    return verified[0] || null;
+  }));
+  for (const entry of settled) {
+    if (entry.status === 'fulfilled' && entry.value) {
+      const hit = entry.value;
+      return {
+        url: hit.url,
+        duration: hit.duration || track.duration,
+        image: track.image && track.image !== defaultCover ? track.image : (hit.image || track.image),
+        full: true,
+        source: 'jiosaavn-mirror',
+      };
+    }
+  }
+  return null;
+}
+
 export async function resolveFullTrackStream(
   track: Track,
   bitrate: '128' | '320' = '320',
@@ -706,6 +778,11 @@ export async function resolveFullTrackStream(
   } catch {
     // Fall through to the legacy backend/catalog lanes below
   }
+  // Device-direct JioSaavn mirror lane (no backend needed).
+  try {
+    const mirrorHit = await resolveViaSaavnMirrors(track, bitrate);
+    if (mirrorHit) return mirrorHit;
+  } catch { /* fall through */ }
   try {
     const params = new URLSearchParams({ title: track.title, artist: track.artist, bitrate });
     const response = await fetchWithTimeout(`/api/fullmusic/resolve?${params}`);

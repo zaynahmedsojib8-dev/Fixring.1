@@ -1068,6 +1068,18 @@ function HomeFeedView({ actions }: { actions: MusicActions }) {
           <Play size={16} fill="currentColor" /> Play something
         </button>
       </div>
+      {topHits[0] && (
+        <button type="button" className="today-hero-card" onClick={() => actions.play(topHits[0], topHits)}>
+          <img src={topHits[0].image || defaultCover} alt="" loading="lazy" decoding="async" onError={handleImgError} />
+          <span className="today-hero-shade" />
+          <span className="today-hero-copy">
+            <span className="overline accent-text">#1 TODAY</span>
+            <strong>{topHits[0].title}</strong>
+            <small>{topHits[0].artist}</small>
+          </span>
+          <span className="today-hero-play"><Play size={22} fill="currentColor" /></span>
+        </button>
+      )}
       <CountrySection actions={actions} />
 
       <AllSongsSection actions={actions} />
@@ -2062,11 +2074,11 @@ export default function App() {
   // toast (and laundry-list changes below). If this never appears, the
   // phone is still running an older APK.
   useEffect(() => {
-    const key = 'zynx-whatsnew-2026-12b';
+    const key = 'zynx-whatsnew-2026-12c';
     try {
       if (!localStorage.getItem(key)) {
         localStorage.setItem(key, '1');
-        setToast('New update installed: full songs, party code on top, no-cross login');
+        setToast('New update: full songs even without server, party code on top');
       }
     } catch { /* ignore */ }
   }, []);
@@ -4177,7 +4189,7 @@ export default function App() {
           );
         })}
       </div>
-      <div className="sidebar-bottom"><span className="sidebar-divider" /><span className="sidebar-credit">Zynx Player <span className="build-badge">v2026.12b</span></span></div>
+      <div className="sidebar-bottom"><span className="sidebar-divider" /><span className="sidebar-credit">Zynx Player <span className="build-badge">v2026.12c</span></span></div>
     </aside>
 
     <main className="main-scroll" ref={mainRef} onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 12)}>
@@ -4880,9 +4892,6 @@ export default function App() {
           aria-label="Log in or sign up to Zynx Player"
           onSubmit={(event) => { event.preventDefault(); if (gmailStep === 'code') { void submitGmailOtp(); } else { void (loginMode === 'login' && partyProfile?.hasPin ? completeLoginWithPin() : completeSignUp()); } }}
         >
-          {canDismissLogin && (
-            <button type="button" className="icon-button login-close" aria-label="Close login" onClick={closeLoginSheet}><X size={19} /></button>
-          )}
 
           <div className="login-simple-head">
             <img className="login-logo" src={logoUrl} alt="Zynx Player" />
@@ -4957,7 +4966,7 @@ export default function App() {
           <button type="button" className="pill-button outline-button login-submit login-cta login-guest-simple" onClick={completeGuestFromLogin} disabled={loginBusy}>
             Continue as Guest
           </button>
-          <p className="login-note">Saved on this device only. · v2026.12b</p>
+          <p className="login-note">Saved on this device only. · v2026.12c</p>
         </form>
       </div>
     )}

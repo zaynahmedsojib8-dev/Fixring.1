@@ -424,6 +424,38 @@ async function getJsonAny(url: string, timeoutMs = 6000): Promise<unknown> {
   } catch { return null; }
 }
 
+const YT_PLAYER_KEY = 'AIzaSyAO_FJ2Slq4lhVKiovUEw3rVkRyzt4Yc54';
+
+/** Device-direct Innertube player: asks YouTube itself (ANDROID then WEB
+ * client) for a direct audio stream URL. Runs from the phone's own IP via
+ * native HTTP, so it keeps working when the backend/mirrors are down. */
+async function innertubePlayerAudio(videoId: string): Promise<DirectAudioStream | null> {
+  const attempts: { body: unknown; headers: Record<string, string> }[] = [
+    {
+      body: { context: { client: { clientName: 'ANDROID', clientVersion: '19.09.37', androidSdkVersion: 30, hl: 'en', gl: 'US', deviceMake: 'Samsung', deviceModel: 'SM-G991B', osName: 'Android', osVersion: '11' } }, videoId, playbackContext: { contentPlaybackContext: { vis: 0 } } },
+      headers: { 'User-Agent': 'com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip', 'X-YouTube-Client-Name': '3', 'X-YouTube-Client-Version': '19.09.37' },
+    },
+    {
+      body: { context: { client: { clientName: 'WEB', clientVersion: '2.20240101.00.00', hl: 'en', gl: 'US' } }, videoId, playbackContext: { contentPlaybackContext: { vis: 0 } } },
+      headers: {},
+    },
+  ];
+  const playerUrl = `https://www.youtube.com/youtubei/v1/player?key=${YT_PLAYER_KEY}`;
+  for (const attempt of attempts) {
+    let data = await nativePostJson<unknown>(playerUrl, attempt.body, 7000, attempt.headers).catch(() => null);
+    if (!data) {
+      try {
+        const res = await fetch(playerUrl, { method: 'POST', headers: { 'Content-Type': 'application/json', ...attempt.headers }, body: JSON.stringify(attempt.body) });
+        if (res.ok) data = await res.json().catch(() => null);
+      } catch { data = null; }
+    }
+    const parsed = data as { streamingData?: { adaptiveFormats?: Record<string, unknown>[] }; videoDetails?: { lengthSeconds?: string | number } } | null;
+    const audioUrl = pickAudioUrl(parsed?.streamingData?.adaptiveFormats, ['mimeType'], true);
+    if (audioUrl) return { url: audioUrl, videoId, duration: Number(parsed?.videoDetails?.lengthSeconds || 0) || undefined };
+  }
+  return null;
+}
+
 /**
  * Resolve a DIRECT audio-file URL for a YouTube video via Piped/Invidious
  * mirrors. This plays in a plain <audio> element, so YouTube's embed
@@ -435,6 +467,7 @@ export async function resolveDirectAudioStream(videoIds: string[]): Promise<Dire
   if (!ids.length) return null;
   const attempts: Promise<DirectAudioStream | null>[] = [];
   for (const id of ids) {
+    attempts.push(innertubePlayerAudio(id));
     for (const base of PIPED_STREAM_INSTANCES) {
       attempts.push((async () => {
         const json = await getJsonAny(`${base}/streams/${id}`, 6000);
