@@ -4739,7 +4739,7 @@ export default function App() {
           role="dialog"
           aria-modal="true"
           aria-label="Log in or sign up to Zynx Player"
-          onSubmit={(event) => { event.preventDefault(); void (loginMode === 'login' && partyProfile?.hasPin ? completeLoginWithPin() : completeSignUp()); } }}
+          onSubmit={(event) => { event.preventDefault(); void (loginMode === 'login' && partyProfile?.hasPin ? completeLoginWithPin() : completeSignUp()); }}
         >
           <button type="button" className="icon-button login-close" aria-label="Close login" onClick={closeLoginSheet}><X size={19} /></button>
 
