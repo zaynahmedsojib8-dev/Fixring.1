@@ -74,6 +74,14 @@ export function cacheVideoId(key: string, videoId: string, title = '') {
 }
 
 async function getJson<T>(url: string, signal?: AbortSignal, retries = 2): Promise<T | null> {
+  // Native (APK): CapacitorHttp first so backend /api/* calls are not
+  // CORS-blocked from the WebView origin.
+  try {
+    if (url.startsWith('/api/')) {
+      const native = await nativeGetJson<T>(apiUrl(url), 8000);
+      if (native) return native;
+    }
+  } catch { /* fall through to fetch */ }
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       const res = await fetch(url.startsWith('/api/') ? apiUrl(url) : url, { signal });

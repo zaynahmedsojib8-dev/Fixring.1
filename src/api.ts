@@ -154,14 +154,37 @@ export function isLikelySameSong(candidate: Track, target: { title: string; arti
 }
 
 async function fetchWithTimeout(url: string, signal?: AbortSignal, timeoutMs = 8000): Promise<Response> {
+  const fullUrl = url.startsWith('/api/') ? apiUrl(url) : url;
+  // Native (Android APK): go through CapacitorHttp FIRST. A plain WebView
+  // fetch to the backend origin is cross-origin and gets CORS-blocked
+  // (the legacy fullmusic/spotify functions send no CORS headers), which
+  // silently killed every server lane in the APK and left only 30s
+  // previews. Native HTTP bypasses CORS entirely; the result is wrapped
+  // in a real Response so existing callers (.ok/.json()) keep working.
+  try {
+    if (Capacitor.isNativePlatform()) {
+      const res = await CapacitorHttp.request({
+        url: fullUrl,
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        connectTimeout: timeoutMs,
+        readTimeout: timeoutMs,
+      });
+      const status = Number(res?.status || 0);
+      if (status > 0) {
+        const bodyText = status === 204 || status === 304
+          ? null
+          : (typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? null));
+        return new Response(bodyText, { status, headers: { 'Content-Type': 'application/json' } });
+      }
+    }
+  } catch { /* fall through to fetch */ }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const onOuterAbort = () => controller.abort();
   signal?.addEventListener('abort', onOuterAbort);
   try {
-    // Route same-origin /api/* calls through the configured backend base
-    // (no-op on web; points at the deployed backend inside the Android APK).
-    return await fetch(url.startsWith('/api/') ? apiUrl(url) : url, { signal: controller.signal });
+    return await fetch(fullUrl, { signal: controller.signal });
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', onOuterAbort);

@@ -45,6 +45,9 @@ function json(statusCode, body) {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'public, max-age=300',
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type',
     },
     body: JSON.stringify(body),
   };
@@ -183,7 +186,7 @@ export const handler = async (event) => {
     if (direct) {
       return {
         statusCode: 302,
-        headers: { Location: direct, 'Cache-Control': 'public, max-age=86400' },
+        headers: { Location: direct, 'Cache-Control': 'public, max-age=86400', 'Access-Control-Allow-Origin': '*' },
         body: '',
       };
     }
