@@ -123,6 +123,29 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
+      # ---- Zynx Database admin app (separate small Capacitor app) ----
+      # Non-fatal on purpose (continue-on-error): a failure here must never
+      # block the main Zynx Player APK above. When it succeeds, the APK is
+      # committed to artifacts/zynx-database.apk by the step below.
+      - name: Build Zynx Database admin APK
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          cd database-app
+          npm ci --legacy-peer-deps || npm install --legacy-peer-deps
+          npx cap sync android
+          cd android
+          for attempt in 1 2 3; do
+            echo "Admin Gradle assembleDebug attempt $attempt/3"
+            if ./gradlew assembleDebug --stacktrace 2>&1 | tee "$GITHUB_WORKSPACE/gradle-admin.log"; then
+              break
+            fi
+            echo "Admin build attempt $attempt failed; retrying in 15s..."
+            sleep 15
+            if [ "$attempt" = "3" ]; then exit 1; fi
+          done
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
+
       # Also commit the freshly built APK to artifacts/ on the same branch
       # (bot pushes with GITHUB_TOKEN do not trigger a new workflow run, and
       # the message carries [skip ci] as well). This makes the APK
@@ -132,6 +155,7 @@ jobs:
         run: |
           mkdir -p artifacts
           cp android/app/build/outputs/apk/debug/app-debug.apk artifacts/app-debug.apk
+          if [ -s database-app/android/app/build/outputs/apk/debug/app-debug.apk ]; then cp database-app/android/app/build/outputs/apk/debug/app-debug.apk artifacts/zynx-database.apk; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add artifacts/

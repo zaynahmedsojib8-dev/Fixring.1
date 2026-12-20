@@ -4745,3 +4745,115 @@ button, a, input, select, textarea, label, [role="button"] { touch-action: manip
   .gmail-card .pin-box { height: 50px; font-size: 18px; }
   .gmail-card { padding: 14px; }
 }
+
+/* ================= SIMPLE LOGIN + APPLE MUSIC FLOATING PLAYER ================= */
+.login-simple-head { text-align: center; margin-bottom: 4px; }
+.login-simple-head .login-logo {
+  width: 72px; height: 72px; margin: 0 auto; border-radius: 20px;
+  animation: none; box-shadow: 0 10px 24px rgba(0, 0, 0, .45);
+}
+.login-simple-head h2 { margin: 12px 0 4px; font-size: 23px; font-weight: 900; letter-spacing: -.02em; }
+.login-simple-head p { margin: 0; color: var(--muted); font-size: 13px; }
+.login-modal .login-simple-input {
+  width: 100%; height: 50px; margin-top: 12px; padding: 0 14px;
+  border-radius: 13px; font-size: 15px; font-weight: 600; color: #fff;
+  background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .18);
+  outline: none;
+  transition: border-color .18s ease, box-shadow .18s ease;
+}
+.login-modal .login-simple-input:focus { border-color: var(--accent-soft); box-shadow: 0 0 0 4px rgba(197, 43, 69, .20); }
+.login-modal .login-simple-input::placeholder { color: rgba(238, 236, 238, .38); font-weight: 500; }
+.gmail-title { font-size: 15px; font-weight: 900; }
+.gmail-name-input { margin-top: 12px; }
+.login-guest-simple { margin-top: 14px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.20); }
+.login-modal .login-note { margin-top: 12px; }
+.library-local-search { margin: 0 0 14px; }
+.library-local-search input {
+  width: 100%; height: 44px; padding: 0 14px; border-radius: 12px;
+  border: 1px solid var(--glass-border); background: rgba(255,255,255,.06); color: #fff; font-size: 14px; outline: none;
+}
+.library-local-search input:focus { border-color: var(--accent-soft); }
+.local-play-actions { display: flex; gap: 8px; }
+
+/* Apple Music style floating mini player (clone): artwork + title/artist +
+   play/pause + next only, thin progress line along the bottom edge,
+   small grabber pill on top. All other controls live in the full player. */
+.player-bar.floating-mini-player {
+  display: flex; align-items: center; gap: 12px;
+  height: 68px; padding: 10px 14px 13px;
+  border-radius: 20px; border: 1px solid rgba(255, 255, 255, .14);
+  background: rgba(32, 32, 34, .78);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .10);
+  backdrop-filter: blur(26px) saturate(165%);
+  -webkit-backdrop-filter: blur(26px) saturate(165%);
+  overflow: hidden;
+}
+@media (min-width: 768px) {
+  .player-bar.floating-mini-player { right: 16px; bottom: 12px; left: 16px; height: 68px; }
+}
+@media (max-width: 767px) {
+  .player-bar.floating-mini-player { right: 9px; bottom: 80px; left: 9px; }
+}
+.player-bar.floating-mini-player .player-track { flex: 1; min-width: 0; gap: 11px; }
+.player-bar.floating-mini-player .player-art,
+.player-bar.floating-mini-player .player-empty-art {
+  flex: 0 0 48px; width: 48px; height: 48px; border-radius: 12px; border: 0;
+  background: rgba(255, 255, 255, .10);
+}
+.player-bar.floating-mini-player .player-track-text button,
+.player-bar.floating-mini-player .player-track-text strong {
+  font-size: 15px; font-weight: 600; letter-spacing: -.01em; line-height: 1.25;
+}
+.player-bar.floating-mini-player .player-track-text a,
+.player-bar.floating-mini-player .player-track-text .player-artist,
+.player-bar.floating-mini-player .player-track-text > span {
+  font-size: 12.5px; font-weight: 400; color: rgba(255, 255, 255, .55);
+}
+.player-bar.floating-mini-player .player-heart,
+.player-bar.floating-mini-player .player-download,
+.player-bar.floating-mini-player .player-lyrics-btn,
+.player-bar.floating-mini-player .player-right { display: none !important; }
+.player-bar.floating-mini-player .player-center { flex: none; min-width: 0; }
+.player-bar.floating-mini-player .playback-controls { gap: 6px; margin: 0; }
+.player-bar.floating-mini-player .playback-controls > button:nth-child(1),
+.player-bar.floating-mini-player .playback-controls > button:nth-child(2),
+.player-bar.floating-mini-player .playback-controls > button:nth-child(5) { display: none !important; }
+.player-bar.floating-mini-player .main-play {
+  width: 42px; height: 42px; padding: 0; border-radius: 50%;
+  background: transparent; color: #fff;
+}
+.player-bar.floating-mini-player .main-play:hover { transform: scale(1.06); background: rgba(255, 255, 255, .10); }
+.player-bar.floating-mini-player .playback-controls > .icon-button { width: 40px; height: 40px; color: #fff; }
+.player-bar.floating-mini-player .progress-controls {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 3px; gap: 0;
+}
+.player-bar.floating-mini-player .progress-controls span { display: none; }
+.player-bar.floating-mini-player .progress-controls input[type='range'] {
+  height: 3px; border-radius: 0;
+  background: linear-gradient(to right, rgba(255, 255, 255, .92) var(--progress, 0%), rgba(255, 255, 255, .22) var(--progress, 0%));
+}
+.player-bar.floating-mini-player .mini-drag-handle {
+  position: absolute; top: 5px; left: 50%; transform: translateX(-50%); z-index: 2;
+  width: 36px; height: 5px; min-height: 0; padding: 0; margin: 0;
+  border-radius: 999px; background: rgba(255, 255, 255, .35); cursor: grab;
+}
+.player-bar.floating-mini-player .mini-drag-handle svg { display: none; }
+
+/* PiP floating window: same Apple style */
+.pip-floating-window {
+  border-radius: 20px; border: 1px solid rgba(255, 255, 255, .14);
+  background: rgba(32, 32, 34, .82); overflow: hidden;
+  padding: 12px 12px 14px;
+  backdrop-filter: blur(26px) saturate(165%);
+  -webkit-backdrop-filter: blur(26px) saturate(165%);
+}
+.pip-floating-window::before {
+  content: ""; position: absolute; top: 5px; left: 50%; transform: translateX(-50%);
+  width: 34px; height: 5px; border-radius: 999px; background: rgba(255, 255, 255, .35);
+}
+.pip-floating-window img { width: 48px; height: 48px; flex-basis: 48px; border-radius: 12px; }
+.pip-meta strong { font-size: 14px; font-weight: 600; }
+.pip-meta span { font-size: 12px; color: rgba(255, 255, 255, .55); }
+.pip-drag-icon { display: none; }
+.pip-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, .22); }
+.pip-progress > span { display: block; height: 100%; background: rgba(255, 255, 255, .92); }

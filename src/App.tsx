@@ -4,8 +4,8 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowDown, ArrowUp, ArrowUpRight, AudioLines, Bell, Captions, Check, CheckSquare, ChevronDown, ChevronLeft, ChevronRight,
   ClipboardPaste, Clock3, Copy, Disc3, Download, Eye, EyeOff, FileText, FolderOpen, Gauge, GripVertical, Heart, House, ImagePlus, LayoutGrid, Library, Link2, ListMusic,
-  LoaderCircle, Lock, LogIn, LogOut, Maximize2, Mic, Mic2, MoreHorizontal, Music2, PanelLeftClose, PanelLeftOpen,
-  Pause, PictureInPicture2, Pin, Play, Plus, Radio, Repeat2, Repeat1, Search, Share2, Shuffle,
+  LoaderCircle, Lock, LogIn, LogOut, Mail, Maximize2, Mic, Mic2, MoreHorizontal, Music2, PanelLeftClose, PanelLeftOpen,
+  Pause, PictureInPicture2, Pin, Play, Plus, Radio, Repeat2, Repeat1, Search, Share2, ShieldCheck, Shuffle,
   SkipBack, SkipForward, SlidersHorizontal, Sparkles, Square, Timer, Trash2, Users, UserRound, Volume2, VolumeX, Wifi, WifiOff, X,
   type LucideIcon,
 } from 'lucide-react';
@@ -22,6 +22,7 @@ import { getYouTubeController } from './youtubePlayer';
 import { applyAudioFx, fxOutputIsSilent, isFxRoutableUrl, EQ_BAND_LABELS, EQ_PRESETS, type EqBands } from './audioFx';
 import { avatarColorFor, clearProfile, guestName, hasSeenLoginV2, hasSeenLoginV3, hashPin, loadProfile, markLoginSeenV2, markLoginSeenV3, saveProfile, verifyPin, type PartyProfile } from './profile';
 import { PinInput } from './PinInput';
+import { clearCloudSession, fetchCloudMe, getCloudSession, isCloudConfigured, requestGmailOtp, saveCloudSession, verifyGmailOtp as verifyGmailOtpApi, type CloudSession } from './cloudAuth';
 
 const LazyListeningParty = lazy(() => import('./listeningParty').then((m) => ({ default: m.ListeningPartyView })));
 const MemoPoster = memo(Poster);
@@ -1224,9 +1225,13 @@ function LibraryView({ liked, recent, localTracks, actions }: {
   const filterTabs: ('All' | LibrarySectionId)[] = ['All', ...visibleSections.map((s) => s.id)];
 
   const allSongsPool = useMemo(() => {
+    // Dedupe by song identity (not raw id): the same song can exist as a
+    // liked/streaming entry AND a downloaded local copy. Local copy wins
+    // so the combined Songs list never shows the same song twice.
     const map = new Map<string, Track>();
-    for (const t of [...liked, ...localTracks, ...recent]) {
-      if (!map.has(t.id)) map.set(t.id, t);
+    for (const t of [...localTracks, ...liked, ...recent]) {
+      const key = songKey(t);
+      if (!map.has(key)) map.set(key, t);
     }
     return [...map.values()];
   }, [liked, localTracks, recent]);
@@ -1257,7 +1262,7 @@ function LibraryView({ liked, recent, localTracks, actions }: {
             </button>
             <button className="library-tile" type="button" onClick={() => navigate('/library/local')}>
               <span className="playlist-placeholder"><Download size={30} strokeWidth={1.6} /></span>
-              <strong>Downloaded</strong><span>{localTracks.length} songs</span>
+              <strong>Downloaded</strong><span>{downloadedTracks.length} songs</span>
             </button>
             {actions.playlists.map((playlist) => {
               const cover = playlist.image || playlist.tracks[0]?.image;
@@ -1532,13 +1537,29 @@ function LibraryView({ liked, recent, localTracks, actions }: {
 }
 
 function LocalFilesView({ tracks, actions }: { tracks: LocalTrack[]; actions: MusicActions }) {
+  const [query, setQuery] = useState('');
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return q ? tracks.filter((t) => `${t.title} ${t.artist}`.toLowerCase().includes(q)) : tracks;
+  }, [tracks, query]);
   return <div className="page library-page local-page">
     <header className="library-heading"><div><h1>Local Files</h1></div>
       <button className="pill-button outline-button" type="button" onClick={() => actions.importFiles()} disabled={actions.importing}>
         {actions.importing ? <LoaderCircle className="spin" size={17} /> : <FolderOpen size={17} />} {actions.importing ? 'Adding...' : 'Add'}
       </button></header>
-    {tracks.length ? <section className="shelf"><div className="shelf-heading"><div><h2>{tracks.length} songs</h2></div></div>
-      <MemoTrackTable tracks={tracks} actions={actions} /></section> :
+    {tracks.length > 6 && (
+      <div className="library-local-search">
+        <input type="search" placeholder="Search local files…" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Search local files" />
+      </div>
+    )}
+    {tracks.length ? <section className="shelf"><div className="shelf-heading"><div><h2>{filtered.length} songs</h2></div>
+      {filtered.length > 0 && <div className="local-play-actions">
+        <button className="pill-button light-button small-pill" type="button" onClick={() => actions.playList(filtered)}><Play size={14} fill="currentColor" /> Play</button>
+        <button className="pill-button outline-button small-pill" type="button" onClick={() => actions.playList(filtered, true)}><Shuffle size={14} /> Shuffle</button>
+      </div>}</div>
+      {filtered.length ? <MemoTrackTable tracks={filtered} actions={actions} /> :
+        <EmptyState icon={FolderOpen} title="No matches" action={<button className="pill-button outline-button" type="button" onClick={() => setQuery('')}>Clear search</button>} />}
+    </section> :
       <EmptyState icon={FolderOpen} title="No local files"
         action={<button className="pill-button accent-button" type="button" onClick={() => actions.importFiles()}><FolderOpen size={16} /> Add</button>} />}
   </div>;
@@ -2002,16 +2023,38 @@ export default function App() {
   const [loginMode, setLoginMode] = useState<'signup' | 'login'>(() => (loadProfile()?.hasPin ? 'login' : 'signup'));
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginShake, setLoginShake] = useState(false);
-  const loginPreviewName = (loginMode === 'login' && partyProfile?.hasPin ? partyProfile.name : loginName.trim()) || 'Your name';
   const loginNameValid = loginName.trim().length >= 2;
   const failLogin = (message: string) => { setLoginError(message); setLoginShake(true); window.setTimeout(() => setLoginShake(false), 480); };
+  // Gmail OTP cloud login (separate backend database — see src/cloudAuth.ts)
+  const [gmailStep, setGmailStep] = useState<'email' | 'code'>('email');
+  const [gmailEmail, setGmailEmail] = useState(() => loadProfile()?.email || '');
+  const [gmailName, setGmailName] = useState(() => loadProfile()?.name || '');
+  const [gmailOtp, setGmailOtp] = useState('');
+  const [gmailError, setGmailError] = useState('');
+  const [gmailNotice, setGmailNotice] = useState('');
+  const [gmailBusy, setGmailBusy] = useState(false);
+  const [cloudSession, setCloudSession] = useState<CloudSession | null>(() => getCloudSession());
+  const gmailConfigured = isCloudConfigured();
+  const failGmail = (message: string) => { setGmailError(message); setLoginShake(true); window.setTimeout(() => setLoginShake(false), 480); };
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [toast, setToast] = useState('');
   // Keep the header profile pill in sync after Party sign-up/guest flows.
   useEffect(() => { setPartyProfile(loadProfile()); }, [location.pathname]);
-  const closeLoginSheet = () => { markLoginSeenV2(); markLoginSeenV3(); setLoginOpen(false); setLoginError(''); };
+  // Refresh the Gmail cloud profile (name/email) once on app start.
+  useEffect(() => {
+    const session = getCloudSession();
+    if (!session?.token) return;
+    void fetchCloudMe(session.token).then((res) => {
+      if (res?.user) {
+        const fresh: CloudSession = { token: session.token, email: res.user.email, name: res.user.name, userId: res.user.id };
+        saveCloudSession(fresh);
+        setCloudSession(fresh);
+      }
+    }).catch(() => { /* offline or server down — keep the local session quietly */ });
+  }, []);
+  const closeLoginSheet = () => { markLoginSeenV2(); markLoginSeenV3(); setLoginOpen(false); setLoginError(''); setGmailStep('email'); setGmailOtp(''); setGmailError(''); setGmailNotice(''); };
   const openLoginSheet = (mode?: 'signup' | 'login') => {
     const saved = loadProfile();
     setPartyProfile(saved);
@@ -2019,6 +2062,8 @@ export default function App() {
     setLoginPin('');
     setLoginError('');
     setLoginMode(mode || (saved?.hasPin ? 'login' : 'signup'));
+    setGmailStep('email'); setGmailOtp(''); setGmailError(''); setGmailNotice('');
+    setGmailEmail(saved?.email || ''); setGmailName(saved?.name || '');
     setLoginOpen(true);
     setAccountOpen(false);
   };
@@ -2027,6 +2072,7 @@ export default function App() {
     setPartyProfile(next);
     markLoginSeenV2(); markLoginSeenV3();
     setLoginOpen(false);
+    setGmailStep('email'); setGmailOtp(''); setGmailError(''); setGmailNotice('');
     setLoginPin('');
     setLoginError('');
     setAccountOpen(false);
@@ -2074,8 +2120,54 @@ export default function App() {
       `Continuing as ${name}. You can sign up anytime from the profile icon.`,
     );
   };
+  const sendGmailOtp = async () => {
+    const email = gmailEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { failGmail('Enter a valid Gmail / email address.'); return; }
+    if (!gmailConfigured) { failGmail('Gmail login server is not connected yet. Owner setup pending (backend URL) — name/PIN login below still works.'); return; }
+    setGmailBusy(true); setGmailError(''); setGmailNotice('');
+    try {
+      const res = await requestGmailOtp(email);
+      setGmailEmail(email);
+      setGmailStep('code');
+      setGmailOtp('');
+      setGmailNotice(res?.devOtp ? `Test mode — your code is ${res.devOtp}` : '');
+    } catch (err) {
+      failGmail(err instanceof Error ? err.message : 'Could not send the code. Try again.');
+    } finally { setGmailBusy(false); }
+  };
+  const submitGmailOtp = async () => {
+    const email = gmailEmail.trim().toLowerCase();
+    if (gmailOtp.length !== 6) { failGmail('Enter the full 6-digit code from your Gmail.'); return; }
+    setGmailBusy(true); setGmailError('');
+    try {
+      const res = await verifyGmailOtpApi(email, gmailOtp, gmailName);
+      const existing = loadProfile();
+      const session: CloudSession = { token: res.token, email: res.user.email, name: res.user.name, userId: res.user.id };
+      saveCloudSession(session);
+      setCloudSession(session);
+      finishLoginSave(
+        { name: res.user.name, guest: false, hasPin: existing?.hasPin ?? false, pinHash: existing?.pinHash, email: res.user.email, cloudUserId: res.user.id, createdAt: existing?.createdAt || res.user.createdAt || Date.now() },
+        res.isNewUser ? `Gmail account created. Welcome to Zynx, ${res.user.name}!` : `Welcome back, ${res.user.name}! Gmail verified.`,
+      );
+    } catch (err) {
+      failGmail(err instanceof Error ? err.message : 'Wrong or expired code. Try again.');
+    } finally { setGmailBusy(false); }
+  };
+  const disconnectGmail = () => {
+    clearCloudSession();
+    setCloudSession(null);
+    const current = loadProfile();
+    if (current?.email || current?.cloudUserId) {
+      saveProfile({ ...current, email: undefined, cloudUserId: undefined });
+      setPartyProfile(loadProfile());
+    }
+    setAccountOpen(false);
+    setToast('Gmail disconnected from this device.');
+  };
   const logoutProfile = () => {
     clearProfile();
+    clearCloudSession();
+    setCloudSession(null);
     setPartyProfile(null);
     setLoginName('');
     setLoginPin('');
@@ -4098,6 +4190,8 @@ export default function App() {
               {partyProfile ? (<>
                 <strong className="account-popover-title"><span className="header-profile-avatar" style={{ background: avatarColorFor(partyProfile.name) }}>{partyProfile.name[0].toUpperCase()}</span>{partyProfile.name}{partyProfile.guest ? ' · Guest' : ''}</strong>
                 <p className="account-popover-sub">{partyProfile.hasPin ? 'PIN lock on. This name shows in Listening Party members and chat.' : 'This name shows in Listening Party members and chat.'}</p>
+                {partyProfile.email && <p className="account-popover-sub gmail-popover-note"><Mail size={13} /> Gmail: {partyProfile.email}</p>}
+                {cloudSession && <button type="button" onClick={disconnectGmail}><ShieldCheck size={16} /> Disconnect Gmail</button>}
                 <button type="button" onClick={() => openLoginSheet('signup')}><UserRound size={16} /> Edit profile / name</button>
                 <button type="button" onClick={() => { navigate('/party'); setAccountOpen(false); }}><Users size={16} /> Listening Party</button>
                 <button type="button" onClick={logoutProfile}><LogOut size={16} /> Log out</button>
@@ -4739,85 +4833,84 @@ export default function App() {
           role="dialog"
           aria-modal="true"
           aria-label="Log in or sign up to Zynx Player"
-          onSubmit={(event) => { event.preventDefault(); void (loginMode === 'login' && partyProfile?.hasPin ? completeLoginWithPin() : completeSignUp()); }}
+          onSubmit={(event) => { event.preventDefault(); if (gmailStep === 'code') { void submitGmailOtp(); } else { void (loginMode === 'login' && partyProfile?.hasPin ? completeLoginWithPin() : completeSignUp()); } }}
         >
           <button type="button" className="icon-button login-close" aria-label="Close login" onClick={closeLoginSheet}><X size={19} /></button>
 
-          <div className="login-hero">
-            <div className="login-hero-glow" aria-hidden="true" />
-            <div className="login-logo-wrap">
-              <img className="login-logo" src={logoUrl} alt="Zynx Player" />
-              <span className="login-logo-badge" aria-hidden="true"><Check size={13} strokeWidth={3.5} /></span>
-            </div>
-            <p className="login-eyebrow"><Sparkles size={12} /> ZYNX PLAYER</p>
-            <h2>{loginMode === 'login' && partyProfile?.hasPin ? `Welcome back, ${partyProfile.name.split(' ')[0]}` : 'Welcome to Zynx'}</h2>
-            <p className="login-sub">
-              {loginMode === 'login' && partyProfile?.hasPin
-                ? 'Enter your 4-digit PIN to open your profile.'
-                : 'Create your free profile in seconds — your name shows in Listening Party members and chat.'}
-            </p>
+          <div className="login-simple-head">
+            <img className="login-logo" src={logoUrl} alt="Zynx Player" />
+            <h2>Welcome to Zynx</h2>
+            <p>Login or sign up to continue</p>
           </div>
 
-          <div className="login-identity">
-            <span className="login-avatar-preview" style={{ background: avatarColorFor(loginPreviewName) }}>{(loginPreviewName[0] || 'Z').toUpperCase()}</span>
-            <div className="login-identity-text">
-              <strong>{loginPreviewName}</strong>
-              <small>{loginNameValid || (loginMode === 'login' && partyProfile?.hasPin) ? 'This is how Party will see you' : 'Type your name to preview your avatar'}</small>
+          <section className="gmail-card" aria-label="Login with Gmail">
+            <div className="gmail-card-head">
+              <span className="gmail-icon"><Mail size={18} /></span>
+              <strong className="gmail-title">Continue with Gmail</strong>
+              <span className={`gmail-status${gmailConfigured ? ' is-on' : ''}`}>{gmailConfigured ? 'Ready' : 'Not connected'}</span>
             </div>
-            {(loginNameValid || (loginMode === 'login' && partyProfile?.hasPin)) && <span className="login-valid-badge"><Check size={12} strokeWidth={3} /> Ready</span>}
-          </div>
+            {gmailStep === 'email' ? (
+              <>
+                <input type="email" className="login-simple-input" inputMode="email" autoComplete="email" spellCheck={false} placeholder="you@gmail.com" value={gmailEmail} onChange={(event) => { setGmailEmail(event.target.value); setGmailError(''); }} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void sendGmailOtp(); } }} aria-label="Gmail address" />
+                <button type="button" className="pill-button accent-button login-submit login-cta gmail-cta" onClick={() => void sendGmailOtp()} disabled={gmailBusy || !gmailEmail.trim()}>
+                  {gmailBusy ? <><LoaderCircle size={17} className="spin" /> Sending…</> : 'Send OTP code'}
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="gmail-sent-note">Code sent to <strong>{gmailEmail}</strong> <button type="button" className="login-linklike" onClick={() => { setGmailStep('email'); setGmailOtp(''); setGmailError(''); setGmailNotice(''); }}>Change</button></p>
+                {gmailNotice && <p className="gmail-dev-note">{gmailNotice}</p>}
+                <PinInput length={6} value={gmailOtp} onChange={(v) => { setGmailOtp(v); setGmailError(''); }} autoFocus ariaLabel="6 digit Gmail OTP code" />
+                <input className="login-simple-input gmail-name-input" autoComplete="name" autoCapitalize="words" spellCheck={false} maxLength={24} placeholder="Your name (optional)" value={gmailName} onChange={(event) => { setGmailName(event.target.value); setGmailError(''); }} aria-label="Your name (optional)" />
+                <button type="button" className="pill-button accent-button login-submit login-cta gmail-cta" onClick={() => void submitGmailOtp()} disabled={gmailBusy || gmailOtp.length !== 6}>
+                  {gmailBusy ? <><LoaderCircle size={17} className="spin" /> Checking…</> : 'Login'}
+                </button>
+                <p className="gmail-resend">No code? <button type="button" className="login-linklike" onClick={() => void sendGmailOtp()} disabled={gmailBusy}>Resend</button></p>
+              </>
+            )}
+            {gmailError && <p className="login-error" role="alert"><span className="login-error-badge">!</span>{gmailError}</p>}
+          </section>
+
+          <div className="login-divider"><span>or</span></div>
 
           <div className="login-tabs" role="tablist" aria-label="Log in or sign up">
             <span className={`login-tab-thumb${loginMode === 'signup' ? ' is-signup' : ''}`} aria-hidden="true" />
-            <button type="button" role="tab" aria-selected={loginMode === 'login'} className={loginMode === 'login' ? 'active' : ''} onClick={() => { setLoginMode('login'); setLoginError(''); setLoginPin(''); }}><LogIn size={15} /> Log In</button>
-            <button type="button" role="tab" aria-selected={loginMode === 'signup'} className={loginMode === 'signup' ? 'active' : ''} onClick={() => { setLoginMode('signup'); setLoginError(''); setLoginPin(''); }}><UserRound size={15} /> Sign Up</button>
+            <button type="button" role="tab" aria-selected={loginMode === 'login'} className={loginMode === 'login' ? 'active' : ''} onClick={() => { setLoginMode('login'); setLoginError(''); setLoginPin(''); }}>Log In</button>
+            <button type="button" role="tab" aria-selected={loginMode === 'signup'} className={loginMode === 'signup' ? 'active' : ''} onClick={() => { setLoginMode('signup'); setLoginError(''); setLoginPin(''); }}>Sign Up</button>
           </div>
 
           {loginMode === 'login' && partyProfile?.hasPin ? (
             <>
-              <p className="login-pin-head"><Lock size={14} /> Enter your 4-digit PIN</p>
+              <p className="login-pin-head">{partyProfile.name} — enter PIN</p>
               <PinInput value={loginPin} onChange={(v) => { setLoginPin(v); setLoginError(''); }} autoFocus ariaLabel="Your PIN" />
               {loginError && <p className="login-error" role="alert"><span className="login-error-badge">!</span>{loginError}</p>}
               <button type="submit" className="pill-button accent-button login-submit login-cta" disabled={loginBusy || loginPin.length !== 4}>
-                {loginBusy ? <><LoaderCircle size={17} className="spin" /> Checking PIN…</> : <><LogIn size={16} /> Log In to Zynx</>}
+                {loginBusy ? <><LoaderCircle size={17} className="spin" /> Checking…</> : 'Log In'}
               </button>
-              <p className="login-switch-hint">Wrong account? <button type="button" className="login-linklike" onClick={() => { setLoginMode('signup'); setLoginError(''); setLoginPin(''); }}>Sign up with a new name</button></p>
             </>
           ) : (
             <>
-              {loginMode === 'login' && <p className="login-notice">No PIN account saved on this device yet — create one below (PIN is optional).</p>}
               <label className="login-field">
-                <span className="login-field-label"><UserRound size={13} /> Your name <em>{loginName.trim().length}/24</em></span>
+                <span className="login-field-label">Your name</span>
                 <span className={`login-input-wrap${loginNameValid ? ' is-valid' : ''}`}>
-                  <input autoFocus autoComplete="name" autoCapitalize="words" spellCheck={false} enterKeyHint="next" maxLength={24} placeholder="e.g. Zynx User" value={loginName} onChange={(event) => { setLoginName(event.target.value); setLoginError(''); }} />
-                  {loginNameValid && <Check className="login-input-check" size={17} strokeWidth={3} />}
+                  <input autoFocus autoComplete="name" autoCapitalize="words" spellCheck={false} enterKeyHint="next" maxLength={24} placeholder="Your name" value={loginName} onChange={(event) => { setLoginName(event.target.value); setLoginError(''); }} />
                 </span>
-                <small className="login-field-hint">At least 2 letters — this exact name shows in the Party member list and chat.</small>
               </label>
               <div className="login-field">
-                <span className="login-field-label"><Lock size={13} /> 4-digit PIN <em>Optional lock</em></span>
+                <span className="login-field-label">PIN <em>Optional</em></span>
                 <PinInput value={loginPin} onChange={(v) => { setLoginPin(v); setLoginError(''); }} ariaLabel="Optional 4 digit PIN" />
-                <small className="login-field-hint">Type into the boxes above — leave empty if you do not want a lock. The PIN is stored hashed, only on this device.</small>
               </div>
               {loginError && <p className="login-error" role="alert"><span className="login-error-badge">!</span>{loginError}</p>}
               <button type="submit" className="pill-button accent-button login-submit login-cta" disabled={loginBusy || !loginNameValid || (!!loginPin && loginPin.length !== 4)}>
-                {loginBusy ? <><LoaderCircle size={17} className="spin" /> Creating your profile…</> : <><Sparkles size={16} /> Sign Up / Log In with this name</>}
+                {loginBusy ? <><LoaderCircle size={17} className="spin" /> Please wait…</> : 'Sign Up / Log In'}
               </button>
             </>
           )}
 
-          <div className="login-divider"><span>or continue instantly</span></div>
-          <button type="button" className="pill-button outline-button login-submit login-guest" onClick={completeGuestFromLogin} disabled={loginBusy}>
-            <Users size={19} />
-            <span><strong>Continue as Guest</strong><small>No sign-up — jump straight into music &amp; Party</small></span>
+          <button type="button" className="pill-button outline-button login-submit login-cta login-guest-simple" onClick={completeGuestFromLogin} disabled={loginBusy}>
+            Continue as Guest
           </button>
-
-          <ul className="login-perks">
-            <li><Check size={14} strokeWidth={3} /> Your name in the Party member list &amp; chat</li>
-            <li><Check size={14} strokeWidth={3} /> Songs stay in sync when you listen together</li>
-            <li><Lock size={13} /> PIN stays hashed on this device — never uploaded</li>
-          </ul>
-          <p className="login-note">Saved on this device. Tap the profile icon (top-right) anytime to edit your name or log out.</p>
+          <p className="login-note">Saved on this device only.</p>
         </form>
       </div>
     )}
@@ -4959,6 +5052,7 @@ export default function App() {
             <X size={16} />
           </button>
         </div>
+        <span className="pip-progress" aria-hidden="true"><span style={{ width: `${progress}%` }} /></span>
       </div>
     )}
 
