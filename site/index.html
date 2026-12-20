@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0b0709" />
+    <meta name="description" content="Discover music, build your library, and listen to song previews." />
+    <title>Listen Now · Zynx Player</title>
+    <link rel="preconnect" href="https://cdn-images.dzcdn.net" />
+    <link rel="preconnect" href="https://is1-ssl.mzstatic.com" crossorigin />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="/brand/zynx-player.png" />
+    <link rel="apple-touch-icon" href="/brand/zynx-player.png" />
+    <script>
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function (regs) {
+          for (var i = 0; i < regs.length; i++) regs[i].unregister();
+        });
+      }
+      if ('caches' in window) {
+        caches.keys().then(function (keys) {
+          for (var j = 0; j < keys.length; j++) caches.delete(keys[j]);
+        });
+      }
+    </script>
+    <script type="module" crossorigin src="/assets/index-DoPZJU62.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-B6VANzE3.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

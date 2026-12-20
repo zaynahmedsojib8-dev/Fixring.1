@@ -1,0 +1,19 @@
+{
+  "name": "Zynx Player",
+  "short_name": "Zynx Player",
+  "description": "Always-on online & offline music player with live search, lossless playback, and word-by-word synced lyrics.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b0709",
+  "theme_color": "#0b0709",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/brand/zynx-player.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
