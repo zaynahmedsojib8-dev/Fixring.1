@@ -65,6 +65,11 @@ jobs:
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager --list_installed || true
 
+      - name: Use fixed debug signing key (stable signature so APK updates install over old builds)
+        run: |
+          mkdir -p "$HOME/.android"
+          cp ci/debug.keystore "$HOME/.android/debug.keystore"
+
       - name: Build debug APK
         id: build-debug
         run: |

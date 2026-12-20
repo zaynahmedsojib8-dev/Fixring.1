@@ -2058,6 +2058,18 @@ export default function App() {
       }
     }).catch(() => { /* offline or server down — keep the local session quietly */ });
   }, []);
+  // Visible proof this exact build is installed: a one-time what's-new
+  // toast (and laundry-list changes below). If this never appears, the
+  // phone is still running an older APK.
+  useEffect(() => {
+    const key = 'zynx-whatsnew-2026-12b';
+    try {
+      if (!localStorage.getItem(key)) {
+        localStorage.setItem(key, '1');
+        setToast('New update installed: full songs, party code on top, no-cross login');
+      }
+    } catch { /* ignore */ }
+  }, []);
   const closeLoginSheet = () => { if (!partyProfile) return; markLoginSeenV2(); markLoginSeenV3(); markLoginSeenV4(); setLoginOpen(false); setLoginError(''); setGmailStep('email'); setGmailOtp(''); setGmailError(''); setGmailNotice(''); };
   const openLoginSheet = (mode?: 'signup' | 'login') => {
     const saved = loadProfile();
@@ -4165,7 +4177,7 @@ export default function App() {
           );
         })}
       </div>
-      <div className="sidebar-bottom"><span className="sidebar-divider" /><span className="sidebar-credit">Zynx Player</span></div>
+      <div className="sidebar-bottom"><span className="sidebar-divider" /><span className="sidebar-credit">Zynx Player <span className="build-badge">v2026.12b</span></span></div>
     </aside>
 
     <main className="main-scroll" ref={mainRef} onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 12)}>
@@ -4945,7 +4957,7 @@ export default function App() {
           <button type="button" className="pill-button outline-button login-submit login-cta login-guest-simple" onClick={completeGuestFromLogin} disabled={loginBusy}>
             Continue as Guest
           </button>
-          <p className="login-note">Saved on this device only.</p>
+          <p className="login-note">Saved on this device only. · v2026.12b</p>
         </form>
       </div>
     )}

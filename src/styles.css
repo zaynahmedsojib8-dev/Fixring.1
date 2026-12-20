@@ -4933,3 +4933,8 @@ button, a, input, select, textarea, label, [role="button"] { touch-action: manip
   .page, .party-code-gate-card, .party-join-hero,
   .player-bar.floating-mini-player, .pip-floating-window { animation: none !important; }
 }
+.build-badge {
+  display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 999px;
+  font-size: 10px; font-weight: 800; letter-spacing: .04em; vertical-align: 1px;
+  color: #ffd9df; background: rgba(197, 43, 69, .35); border: 1px solid rgba(197, 43, 69, .55);
+}
