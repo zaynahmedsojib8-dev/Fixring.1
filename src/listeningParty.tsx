@@ -886,16 +886,7 @@ export function ListeningPartyView({
                     />
                   </label>
 
-                  <div className="party-gate-hint-row">
-                    <span>Invited code: <strong>{roomPin}</strong></span>
-                    <button
-                      type="button"
-                      className="pill-button outline-button small-pill"
-                      onClick={() => { setGateCode(roomPin); setGateError(''); }}
-                    >
-                      <KeyRound size={13} /> Use {roomPin}
-                    </button>
-                  </div>
+                  <p className="party-gate-hint-row"><span>Room code: <strong>{roomPin}</strong> — type it above, then tap Enter</span></p>
 
                   {gateError && <p className="party-gate-error">{gateError}</p>}
 
@@ -904,13 +895,6 @@ export function ListeningPartyView({
                     {joining ? 'Joining...' : 'Enter & Listen Together'}
                   </button>
 
-                  <button
-                    type="button"
-                    className="pill-button outline-button party-gate-submit"
-                    onClick={() => { void enterRoomWithCode(roomPin, gateName, true); }}
-                  >
-                    <Crown size={15} /> I am the Host — Take Control
-                  </button>
                 </form>
               </>
             ) : (

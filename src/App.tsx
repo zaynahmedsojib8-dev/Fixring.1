@@ -2074,11 +2074,11 @@ export default function App() {
   // toast (and laundry-list changes below). If this never appears, the
   // phone is still running an older APK.
   useEffect(() => {
-    const key = 'zynx-whatsnew-2026-12g';
+    const key = 'zynx-whatsnew-2026-12h';
     try {
       if (!localStorage.getItem(key)) {
         localStorage.setItem(key, '1');
-        setToast('New update: server connection fixed in app — full songs should play');
+        setToast('New update: wrong-song plays fixed — right song, full length');
       }
     } catch { /* ignore */ }
   }, []);
@@ -2840,7 +2840,14 @@ export default function App() {
       }
       const ytSeekTarget = pendingSeekRef.current && pendingSeekRef.current > 0.5 ? pendingSeekRef.current : 0;
       pendingSeekRef.current = null;
-      const directSpot = await resolveDirectAudioStream(candidateIds.slice(0, 3)).catch(() => null);
+      let directSpot: Awaited<ReturnType<typeof resolveDirectAudioStream>> = null;
+      for (const [candIdx, candId] of candidateIds.slice(0, 3).entries()) {
+        if (request !== requestRef.current) return;
+        const attempt = await resolveDirectAudioStream([candId]).catch(() => null);
+        if (!attempt?.url) continue;
+        const durOk = attempt.duration ? isVerifiedFullDuration(attempt.duration, displayTrack.duration) : candIdx === 0;
+        if (durOk) { directSpot = attempt; break; }
+      }
       if (request !== requestRef.current) return;
       if (directSpot?.url) {
         cacheVideoId(track.spotifyId || `${track.title}::${track.artist}`, directSpot.videoId);
@@ -2945,7 +2952,14 @@ export default function App() {
         for (const cand of ytCandidates) pushYtId(cand.videoId);
         const ytSeekTarget = pendingSeekRef.current && pendingSeekRef.current > 0.5 ? pendingSeekRef.current : 0;
         pendingSeekRef.current = null;
-        const directUni = await resolveDirectAudioStream(ytIds.slice(0, 3)).catch(() => null);
+        let directUni: Awaited<ReturnType<typeof resolveDirectAudioStream>> = null;
+        for (const [candIdx, candId] of ytIds.slice(0, 3).entries()) {
+          if (request !== requestRef.current) return;
+          const attempt = await resolveDirectAudioStream([candId]).catch(() => null);
+          if (!attempt?.url) continue;
+          const durOk = attempt.duration ? isVerifiedFullDuration(attempt.duration, displayTrack.duration) : candIdx === 0;
+          if (durOk) { directUni = attempt; break; }
+        }
         if (request !== requestRef.current) return;
         if (directUni?.url) {
           cacheVideoId(displayTrack.spotifyId || `${displayTrack.title}::${displayTrack.artist}`, directUni.videoId);
@@ -4189,7 +4203,7 @@ export default function App() {
           );
         })}
       </div>
-      <div className="sidebar-bottom"><span className="sidebar-divider" /><span className="sidebar-credit">Zynx Player <span className="build-badge">v2026.12g</span></span></div>
+      <div className="sidebar-bottom"><span className="sidebar-divider" /><span className="sidebar-credit">Zynx Player <span className="build-badge">v2026.12h</span></span></div>
     </aside>
 
     <main className="main-scroll" ref={mainRef} onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 12)}>
@@ -4342,9 +4356,13 @@ export default function App() {
           }}
           onPointerMove={(e) => {
             if (!miniDragRef.current) return;
+            const vw = window.innerWidth || 400;
+            const vh = window.innerHeight || 700;
+            const nx = miniDragRef.current.origX + (e.clientX - miniDragRef.current.startX);
+            const ny = miniDragRef.current.origY + (e.clientY - miniDragRef.current.startY);
             setMiniPlayerPos({
-              x: miniDragRef.current.origX + (e.clientX - miniDragRef.current.startX),
-              y: miniDragRef.current.origY + (e.clientY - miniDragRef.current.startY),
+              x: Math.max(-(vw - 140), Math.min(24, nx)),
+              y: Math.max(-(vh - 140), Math.min(24, ny)),
             });
           }}
           onPointerUp={(e) => {
@@ -4966,7 +4984,7 @@ export default function App() {
           <button type="button" className="pill-button outline-button login-submit login-cta login-guest-simple" onClick={completeGuestFromLogin} disabled={loginBusy}>
             Continue as Guest
           </button>
-          <p className="login-note">Saved on this device only. · v2026.12g</p>
+          <p className="login-note">Saved on this device only. · v2026.12h</p>
         </form>
       </div>
     )}

@@ -132,10 +132,17 @@ export async function syncDatabaseCatalog(): Promise<Track[]> {
 
 const searchMemoryCache = new Map<string, Track[]>();
 
-/** Strict verifier: is `candidate` really the same song as the requested one? */
-export function isLikelySameSong(candidate: Track, target: { title: string; artist: string }): boolean {
+/**
+ * Strict verifier: is `candidate` really the same song as the requested
+ * one? Scored title+artist match with a heavy penalty for cover /
+ * karaoke / live / remix-style versions the user did not ask for, so a
+ * different recording can never sneak in under this song's title. The
+ * exported score also ranks candidates so the BEST match wins instead
+ * of the first merely-passable one.
+ */
+function songMatchParts(candidate: { title: string; artist: string }, target: { title: string; artist: string }) {
   const norm = (v: string) => v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\b(?:feat|ft|featuring)\b[\s\S]*$/, ' ').replace(/\s+/g, ' ').trim();
-  const similarity = (a: string, b: string) => {
+  const tokenSim = (a: string, b: string) => {
     const setA = new Set(a.split(' ').filter(Boolean));
     const wordsB = b.split(' ').filter(Boolean);
     if (!setA.size || !wordsB.length) return 0;
@@ -143,14 +150,39 @@ export function isLikelySameSong(candidate: Track, target: { title: string; arti
     for (const word of wordsB) if (setA.has(word)) hits++;
     return hits / Math.max(setA.size, wordsB.length);
   };
-  const cTitle = norm(candidate.title);
-  const tTitle = norm(target.title);
-  const cArtist = norm(candidate.artist);
-  const tArtist = norm(target.artist);
-  if (!tTitle) return false;
-  const titleScore = Math.max(similarity(cTitle, tTitle), cTitle.includes(tTitle) || tTitle.includes(cTitle) ? 0.85 : 0);
-  const artistScore = tArtist ? Math.max(similarity(cArtist, tArtist), cArtist.includes(tArtist) || tArtist.includes(cArtist) ? 0.8 : 0) : 0.7;
-  return (titleScore >= 0.5 && artistScore >= 0.32) || (artistScore >= 0.72 && titleScore >= 0.22);
+  const containSim = (a: string, b: string, minRatio: number) => {
+    if (!a || !b) return 0;
+    const short = a.length <= b.length ? a : b;
+    const long = a.length <= b.length ? b : a;
+    return long.includes(short) && short.length / long.length >= minRatio ? 0.85 : 0;
+  };
+  const cTitle = norm(candidate.title || '');
+  const tTitle = norm(target.title || '');
+  const cArtist = norm(candidate.artist || '');
+  const tArtist = norm(target.artist || '');
+  if (!tTitle || !cTitle) return { score: 0, titleSim: 0, artistSim: 0, hasTargetArtist: !!tArtist };
+  const titleSim = cTitle === tTitle ? 1 : Math.max(tokenSim(cTitle, tTitle), containSim(cTitle, tTitle, 0.6));
+  const artistSim = !tArtist ? 0.7 : (cArtist === tArtist ? 1 : Math.max(tokenSim(cArtist, tArtist), containSim(cArtist, tArtist, 0.5)));
+  let score = 0.62 * titleSim + 0.38 * artistSim;
+  const cRaw = (candidate.title || '').toLowerCase();
+  const tRaw = (target.title || '').toLowerCase();
+  for (const bad of ['karaoke', 'instrumental']) {
+    if (cRaw.includes(bad) && !tRaw.includes(bad)) score -= 0.45;
+  }
+  for (const bad of ['cover', 'remix', 'unplugged', 'acoustic', 'lofi', 'lo-fi', 'sped up', 'slowed', 'reverb', 'nightcore', '8d', 'piano', 'guitar', 'flute', 'jukebox', 'bass boosted']) {
+    if (cRaw.includes(bad) && !tRaw.includes(bad)) score -= 0.22;
+  }
+  if (/\blive\b/.test(cRaw) && !/\blive\b/.test(tRaw)) score -= 0.18;
+  return { score: Math.max(0, Math.min(1, score)), titleSim, artistSim, hasTargetArtist: !!tArtist };
+}
+
+export function sameSongScore(candidate: { title: string; artist: string }, target: { title: string; artist: string }): number {
+  return songMatchParts(candidate, target).score;
+}
+
+export function isLikelySameSong(candidate: Track, target: { title: string; artist: string }): boolean {
+  const parts = songMatchParts(candidate, target);
+  return parts.score >= 0.72 && parts.titleSim >= 0.5 && (!parts.hasTargetArtist || parts.artistSim >= 0.4);
 }
 
 async function fetchWithTimeout(url: string, signal?: AbortSignal, timeoutMs = 8000): Promise<Response> {
@@ -740,7 +772,9 @@ async function resolveViaSaavnMirrors(track: Track, bitrate: '128' | '320') {
       if (!title || !url) continue;
       candidates.push({ url, duration, image, scoreTrack: { ...track, title, artist, duration } });
     }
-    const verified = candidates.filter((c) => isLikelySameSong(c.scoreTrack, track) && isVerifiedFullDuration(c.duration, track.duration));
+    const verified = candidates
+      .filter((c) => isLikelySameSong(c.scoreTrack, track) && isVerifiedFullDuration(c.duration, track.duration))
+      .sort((a, b) => (sameSongScore(b.scoreTrack, track) - sameSongScore(a.scoreTrack, track)) || (Math.abs((a.duration || 0) - (track.duration || 0)) - Math.abs((b.duration || 0) - (track.duration || 0))));
     return verified[0] || null;
   }));
   for (const entry of settled) {
@@ -828,6 +862,7 @@ async function resolveViaSaavnOfficial(track: Track, bitrate: '128' | '320') {
   for (const entry of settled) {
     if (entry.status === 'fulfilled') verifiedList.push(...entry.value);
   }
+  verifiedList.sort((a, b) => (sameSongScore(b.scoreTrack, track) - sameSongScore(a.scoreTrack, track)) || (Math.abs((a.duration || 0) - (track.duration || 0)) - Math.abs((b.duration || 0) - (track.duration || 0))));
   const seen = new Set<string>();
   for (const cand of verifiedList) {
     const songId = cand.item.id || '';
@@ -914,14 +949,14 @@ export async function resolveFullTrackStream(
     const response = await fetchWithTimeout(`/api/fullmusic/resolve?${params}`);
     if (response.ok) {
       const data = (await response.json()) as { track?: Track | null };
-      if (data?.track?.previewUrl) {
+      if (data?.track?.previewUrl && isLikelySameSong(data.track, track)) {
         const resolvedTrack = { ...data.track, previewUrl: absoluteApiUrl(data.track.previewUrl) };
         saveToCachedCatalog([resolvedTrack]);
         return {
           url: resolvedTrack.previewUrl,
           duration: data.track.duration || track.duration,
           image: track.image && track.image !== defaultCover ? track.image : data.track.image,
-          full: isFullLengthStream(resolvedTrack.previewUrl),
+          full: isFullLengthStream(resolvedTrack.previewUrl) || isVerifiedFullDuration(data.track.duration, track.duration),
         };
       }
     }
@@ -953,7 +988,7 @@ export async function resolveFullTrackStream(
     const results = await fetchFullMusicTracks(query).catch(() => [] as Track[]);
     const verified = results
       .filter((song) => isFullLengthStream(song.previewUrl) && isLikelySameSong(song, track) && durationCompatible(song))
-      .sort((x, y) => durationGap(x) - durationGap(y));
+      .sort((x, y) => (sameSongScore(y, track) - sameSongScore(x, track)) || (durationGap(x) - durationGap(y)));
     if (verified[0]?.previewUrl) {
       return {
         url: absoluteApiUrl(verified[0].previewUrl),

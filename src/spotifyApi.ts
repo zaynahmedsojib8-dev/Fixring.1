@@ -223,10 +223,20 @@ function scoreYouTubeCandidates(candidates: InnertubeVideo[], track: Track): { v
   for (const cand of candidates) {
     const cTitle = ytNorm(cand.title);
     const cChan = ytNorm(cand.channel);
+    // Hard reject: Shorts/previews when a full song is expected, and
+    // karaoke/instrumental versions the user did not ask for.
+    if (track.duration && cand.durationSec && track.duration >= 90 && cand.durationSec < 60) continue;
+    const candRaw = cand.title.toLowerCase();
+    const trackRaw = track.title.toLowerCase();
+    if ((candRaw.includes('karaoke') && !trackRaw.includes('karaoke')) || (candRaw.includes('instrumental') && !trackRaw.includes('instrumental'))) continue;
     let score = 0;
     if (cTitle === tTitle) score += 4;
-    else if (cTitle.includes(tTitle) || tTitle.includes(cTitle)) score += 3;
-    else score += ytWordSimilarity(cTitle, tTitle) * 2;
+    else {
+      const shortC = Math.min(cTitle.length, tTitle.length);
+      const longC = Math.max(cTitle.length, tTitle.length);
+      if ((cTitle.includes(tTitle) || tTitle.includes(cTitle)) && longC > 0 && shortC / longC >= 0.5) score += 3;
+      else score += ytWordSimilarity(cTitle, tTitle) * 2;
+    }
     const artistHaystack = `${cTitle} ${cChan}`;
     if (tArtist) {
       if (artistHaystack.includes(tArtist)) score += 2;
@@ -240,6 +250,10 @@ function scoreYouTubeCandidates(candidates: InnertubeVideo[], track: Track): { v
       else if (diff > Math.max(45, track.duration * 0.4)) score -= 3;
     }
     if (/live at|concert|reaction/i.test(cand.title) && !/live/i.test(track.title)) score -= 1.5;
+    for (const bad of ['cover', 'remix', 'lofi', 'lo-fi', 'sped up', 'slowed', 'reverb', 'nightcore', '8d', 'piano', 'guitar', 'flute', 'jukebox']) {
+      if (candRaw.includes(bad) && !trackRaw.includes(bad)) score -= 2.5;
+    }
+    if (/\blive\b/.test(candRaw) && !/\blive\b/.test(trackRaw)) score -= 1;
     scored.push({ video: cand, score });
   }
   return scored.sort((a, b) => b.score - a.score);
