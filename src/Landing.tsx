@@ -585,7 +585,7 @@ export function LandingView({ actions }: { actions: LandingActions }) {
       <header className={`landing-nav ${scrolled ? 'is-scrolled' : ''}`}>
         <button type="button" className="landing-brand" onClick={() => navigate('/')}>
           <img src={logoUrl} alt="" />
-          <span>Zynx Player <span className="build-badge">v2026.12d</span></span>
+          <span>Zynx Player <span className="build-badge">v2026.12e</span></span>
         </button>
         <div className="landing-nav-right">
           <span className="landing-dots" aria-hidden="true">····</span>

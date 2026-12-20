@@ -1095,9 +1095,9 @@ function HomeFeedView({ actions }: { actions: MusicActions }) {
         </button>
       </div>
 
-      <MemoRail title="Top Hits" items={topHits} to="/collection/top-hits" actions={actions} />
-      <MemoRail title="New Music" items={newMusic} to="/collection/new-music" actions={actions} />
-      <MemoRail title="Trending" items={trending} to="/collection/trending" actions={actions} />
+      <MemoRail title="Top Hits" subtitle="The songs everyone's playing" items={topHits} to="/collection/top-hits" actions={actions} />
+      <MemoRail title="New Music" subtitle="Fresh drops" items={newMusic} to="/collection/new-music" actions={actions} />
+      <MemoRail title="Trending" subtitle="Burning up right now" items={trending} to="/collection/trending" actions={actions} />
     </div>
   );
 }
@@ -2074,11 +2074,11 @@ export default function App() {
   // toast (and laundry-list changes below). If this never appears, the
   // phone is still running an older APK.
   useEffect(() => {
-    const key = 'zynx-whatsnew-2026-12d';
+    const key = 'zynx-whatsnew-2026-12e';
     try {
       if (!localStorage.getItem(key)) {
         localStorage.setItem(key, '1');
-        setToast('New update: Octave animations everywhere + full songs + party code on top');
+        setToast('New update: party code first screen, Octave animations, full songs');
       }
     } catch { /* ignore */ }
   }, []);
@@ -4189,7 +4189,7 @@ export default function App() {
           );
         })}
       </div>
-      <div className="sidebar-bottom"><span className="sidebar-divider" /><span className="sidebar-credit">Zynx Player <span className="build-badge">v2026.12d</span></span></div>
+      <div className="sidebar-bottom"><span className="sidebar-divider" /><span className="sidebar-credit">Zynx Player <span className="build-badge">v2026.12e</span></span></div>
     </aside>
 
     <main className="main-scroll" ref={mainRef} onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 12)}>
@@ -4966,7 +4966,7 @@ export default function App() {
           <button type="button" className="pill-button outline-button login-submit login-cta login-guest-simple" onClick={completeGuestFromLogin} disabled={loginBusy}>
             Continue as Guest
           </button>
-          <p className="login-note">Saved on this device only. · v2026.12d</p>
+          <p className="login-note">Saved on this device only. · v2026.12e</p>
         </form>
       </div>
     )}

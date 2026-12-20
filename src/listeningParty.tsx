@@ -921,24 +921,6 @@ export function ListeningPartyView({
                 </p>
 
                 <div className="party-gate-form">
-                  {profile?.hasPin && !unlocked ? (
-                    <form className="party-gate-form" onSubmit={(e) => { e.preventDefault(); void (async () => {
-                      const ok = await verifyPin(profile, gatePin);
-                      if (!ok) { setGateError('Wrong PIN — try again, or continue as guest below.'); return; }
-                      setUnlocked(true);
-                      setGateError('');
-                      setNickname(profile.name);
-                      nicknameRef.current = profile.name;
-                      setGateName(profile.name);
-                      setShowGate(false);
-                    })(); }}>
-                      <p className="party-gate-sub">Welcome back, <strong>{profile.name}</strong>. Enter your PIN to continue with this profile.</p>
-                      <div className="party-gate-field"><span>Your PIN</span><PinInput value={gatePin} onChange={(v) => { setGatePin(v); setGateError(''); }} autoFocus ariaLabel="Party profile PIN" /></div>
-                      {gateError && <p className="party-gate-error">{gateError}</p>}
-                      <button type="submit" className="pill-button accent-button party-gate-submit"><Unlock size={16} /> Unlock & Enter</button>
-                      <button type="button" className="pill-button outline-button party-gate-submit" onClick={continueAsGuest}><Users size={15} /> Continue as Guest instead</button>
-                    </form>
-                  ) : (<>
                   <form className="party-gate-form" onSubmit={(e) => {
                     e.preventDefault();
                     if (!gateCode.trim()) { setGateError('Enter your friend\'s Room Code.'); return; }
@@ -965,7 +947,7 @@ export function ListeningPartyView({
 
                   <div className="login-divider"><span>or log in / sign up</span></div>
 
-<button type="button" className="pill-button outline-button party-gate-submit" onClick={() => {
+                  <button type="button" className="pill-button outline-button party-gate-submit" onClick={() => {
                     const chosen = gateName.trim() || 'Host';
                     setNickname(chosen);
                     nicknameRef.current = chosen;
@@ -974,6 +956,26 @@ export function ListeningPartyView({
                   }}>
                     <Plus size={16} /> Create New Room &amp; Become Host
                   </button>
+
+                  {profile?.hasPin && !unlocked ? (
+                    <form className="party-gate-form" onSubmit={(e) => { e.preventDefault(); void (async () => {
+                      const ok = await verifyPin(profile, gatePin);
+                      if (!ok) { setGateError('Wrong PIN — try again, or continue as guest below.'); return; }
+                      setUnlocked(true);
+                      setGateError('');
+                      setNickname(profile.name);
+                      nicknameRef.current = profile.name;
+                      setGateName(profile.name);
+                      setShowGate(false);
+                    })(); }}>
+                      <p className="party-gate-sub">Welcome back, <strong>{profile.name}</strong>. Enter your PIN to continue with this profile.</p>
+                      <div className="party-gate-field"><span>Your PIN</span><PinInput value={gatePin} onChange={(v) => { setGatePin(v); setGateError(''); }} autoFocus ariaLabel="Party profile PIN" /></div>
+                      {gateError && <p className="party-gate-error">{gateError}</p>}
+                      <button type="submit" className="pill-button accent-button party-gate-submit"><Unlock size={16} /> Unlock & Enter</button>
+                      <button type="button" className="pill-button outline-button party-gate-submit" onClick={continueAsGuest}><Users size={15} /> Continue as Guest instead</button>
+                    </form>
+                  ) : (<>
+                  
                   <label className="party-gate-field">
                     <span>Your name</span>
                     <input

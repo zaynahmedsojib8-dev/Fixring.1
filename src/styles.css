@@ -5084,3 +5084,11 @@ button, a, input, select, textarea, label, [role="button"] { touch-action: manip
     scroll-behavior: auto !important;
   }
 }
+
+/* Party gate: the room-code box is the hero control — make it big and obvious */
+.party-code-gate-card .party-pin-input {
+  height: 54px; font-size: 18px; font-weight: 800; letter-spacing: .12em; text-align: center;
+  border-radius: 14px; border: 1px solid rgba(197, 43, 69, .45);
+  background: rgba(197, 43, 69, .08);
+}
+.party-code-gate-card .party-pin-input:focus { border-color: var(--accent-soft); box-shadow: 0 0 0 4px rgba(197, 43, 69, .22); }
