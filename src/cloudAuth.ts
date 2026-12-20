@@ -7,9 +7,11 @@
  *   1. VITE_API_BASE_URL (baked at build time; in CI it is the
  *      ANDROID_API_BASE_URL repository variable), or
  *   2. same-origin when the app is hosted on the web (Netlify site).
- * When neither is available (APK built without the variable) Gmail
- * login honestly reports "server setup needed" instead of faking it —
- * the local name/PIN login keeps working.
+ * The owner's deployed Netlify site is baked in as the default
+ * fallback (DEFAULT_CLOUD_BASE below) so the APK connects to the
+ * Gmail login server without requiring ANDROID_API_BASE_URL. If the
+ * server itself has no mail provider configured, its error message
+ * is shown honestly in the app instead of faking success.
  */
 import { API_BASE_URL } from './apiBase';
 
@@ -35,31 +37,28 @@ type MeResponse = { ok: boolean; user: CloudUser };
 
 const SESSION_KEY = 'zynx-cloud-auth-v1';
 
-/** Backend origin for auth calls ('' means same-origin relative paths). */
+/** Owner's deployed backend (Netlify site) — default when no build-time URL is set. */
+const DEFAULT_CLOUD_BASE = 'https://legendary-scone-c9f1ca.netlify.app';
+
+/** Backend origin for auth calls. */
 export function cloudBaseUrl(): string {
   if (API_BASE_URL) return API_BASE_URL;
   try {
     const { protocol, hostname, origin } = window.location;
     const hostedOnWeb = /^https?:$/.test(protocol) && !/^(localhost|127\.0\.0\.1)$/.test(hostname);
-    return hostedOnWeb ? origin : '';
+    return hostedOnWeb ? origin : DEFAULT_CLOUD_BASE;
   } catch {
-    return '';
+    return DEFAULT_CLOUD_BASE;
   }
 }
 
 /**
- * True when a real backend is reachable: either a baked-in base URL, or
- * the hosted web build (same-origin /.netlify/functions/auth-* endpoints).
- * A bare APK without ANDROID_API_BASE_URL has neither.
+ * True when a real backend is reachable: a baked-in base URL, the
+ * hosted web build (same-origin /.netlify/functions/auth-*), or the
+ * owner's default site baked into cloudBaseUrl().
  */
 export function isCloudConfigured(): boolean {
-  if (API_BASE_URL) return true;
-  try {
-    const { protocol, hostname } = window.location;
-    return /^https?:$/.test(protocol) && !/^(localhost|127\.0\.0\.1)$/.test(hostname);
-  } catch {
-    return false;
-  }
+  return cloudBaseUrl().length > 0;
 }
 
 class CloudAuthError extends Error {
