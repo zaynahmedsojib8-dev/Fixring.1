@@ -2,6 +2,7 @@ import { allFeaturedTracks, defaultCover, type Track } from './data';
 import { expandRegionalSearchTerm } from './catalogExtras';
 import { absoluteApiUrl, apiUrl, nativeGetJson } from './apiBase';
 import { cloudBaseUrl } from './cloudAuth';
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
 
 type ItunesSong = {
   trackId?: number;
@@ -734,6 +735,103 @@ async function resolveViaSaavnMirrors(track: Track, bitrate: '128' | '320') {
   return null;
 }
 
+
+const SAAVN_WEB_HEADERS: Record<string, string> = {
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+  'X-Forwarded-For': '49.36.128.1',
+};
+
+async function nativeGetWithHeaders(url: string, headers: Record<string, string>, timeoutMs = 8000): Promise<unknown> {
+  try {
+    if (Capacitor.isNativePlatform()) {
+      const res = await CapacitorHttp.request({
+        url, method: 'GET',
+        headers: { Accept: 'application/json', ...headers },
+        connectTimeout: timeoutMs, readTimeout: timeoutMs,
+      });
+      if (res && res.status >= 200 && res.status < 300) {
+        return typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+      }
+      return null;
+    }
+  } catch { /* fall through to fetch */ }
+  try {
+    const r = await fetch(url, { headers });
+    if (r.ok) return await r.json();
+  } catch { /* ignore */ }
+  return null;
+}
+
+type SaavnOfficialItem = {
+  id?: string;
+  title?: string;
+  subtitle?: string;
+  image?: string | { url?: string }[];
+  more_info?: {
+    encrypted_media_url?: string;
+    duration?: string | number;
+    album?: string;
+    artistMap?: { primary_artists?: { name?: string }[] };
+  };
+};
+
+/**
+ * On-device copy of the server lane: JioSaavn's official web API
+ * (search + auth token) called straight from the phone with native HTTP,
+ * so the 320kbps CDN file arrives even when the Netlify backend has not
+ * been redeployed yet. Same acceptance rules as the server: title/artist
+ * must match and duration must prove it is not a 30s preview.
+ */
+async function resolveViaSaavnOfficial(track: Track, bitrate: '128' | '320') {
+  const queries = [...new Set([`${track.title} ${track.artist}`.trim(), track.title].filter(Boolean))];
+  const settled = await Promise.allSettled(queries.map(async (q) => {
+    const searchUrl = `https://www.jiosaavn.com/api.php?p=1&q=${encodeURIComponent(q)}&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=24&__call=search.getResults`;
+    const data = (await nativeGetWithHeaders(searchUrl, SAAVN_WEB_HEADERS)) as { results?: SaavnOfficialItem[] } | null;
+    const items = Array.isArray(data?.results) ? data.results : [];
+    const candidates: { item: SaavnOfficialItem; duration: number; scoreTrack: Track }[] = [];
+    for (const item of items) {
+      const encrypted = item?.more_info?.encrypted_media_url;
+      const title = item?.title || '';
+      if (!encrypted || !title) continue;
+      const primary = item.more_info?.artistMap?.primary_artists || [];
+      const artist = primary.map((a) => a?.name || '').filter(Boolean).join(', ')
+        || String(item.subtitle || '').split(' - ')[0].trim();
+      const duration = Number(item.more_info?.duration || 0) || 0;
+      candidates.push({ item, duration, scoreTrack: { ...track, title, artist, duration } });
+    }
+    return candidates.filter((c) => isLikelySameSong(c.scoreTrack, track) && isVerifiedFullDuration(c.duration, track.duration));
+  }));
+  const verifiedList: { item: SaavnOfficialItem; duration: number; scoreTrack: Track }[] = [];
+  for (const entry of settled) {
+    if (entry.status === 'fulfilled') verifiedList.push(...entry.value);
+  }
+  const seen = new Set<string>();
+  for (const cand of verifiedList) {
+    const songId = cand.item.id || '';
+    if (songId && seen.has(songId)) continue;
+    if (songId) seen.add(songId);
+    try {
+      const encrypted = cand.item.more_info!.encrypted_media_url!;
+      const tokenUrl = `https://www.jiosaavn.com/api.php?__call=song.generateAuthToken&url=${encodeURIComponent(encrypted)}&bitrate=${bitrate === '128' ? '128' : '320'}&api_version=4&_format=json&ctx=web6dot0&_marker=0`;
+      const tokenData = (await nativeGetWithHeaders(tokenUrl, SAAVN_WEB_HEADERS)) as { auth_url?: string } | null;
+      const raw = tokenData?.auth_url;
+      if (!raw) continue;
+      const url = raw.split('?')[0].replace('web.saavncdn.com', 'aac.saavncdn.com');
+      if (!url.startsWith('http')) continue;
+      const imageRaw = cand.item.image;
+      const image = Array.isArray(imageRaw) ? imageRaw[imageRaw.length - 1]?.url : imageRaw;
+      return {
+        url,
+        duration: cand.duration || track.duration,
+        image: track.image && track.image !== defaultCover ? track.image : (image || track.image),
+        full: true,
+        source: 'jiosaavn-official',
+      };
+    } catch { /* try next candidate */ }
+  }
+  return null;
+}
+
 export async function resolveFullTrackStream(
   track: Track,
   bitrate: '128' | '320' = '320',
@@ -782,6 +880,11 @@ export async function resolveFullTrackStream(
   try {
     const mirrorHit = await resolveViaSaavnMirrors(track, bitrate);
     if (mirrorHit) return mirrorHit;
+  } catch { /* fall through */ }
+  // On-device official JioSaavn lane (search + token from the phone itself).
+  try {
+    const officialHit = await resolveViaSaavnOfficial(track, bitrate);
+    if (officialHit) return officialHit;
   } catch { /* fall through */ }
   try {
     const params = new URLSearchParams({ title: track.title, artist: track.artist, bitrate });
