@@ -29,6 +29,7 @@ const MemoPoster = memo(Poster);
 const MemoMediaCard = memo(MediaCard);
 const MemoRail = memo(Rail);
 const MemoTrackTable = memo(TrackTable);
+const MemoTopHitsRows = memo(TopHitsRows);
 const LazyTransferModal = lazy(() => import('./playlistTransfer').then((m) => ({ default: m.PlaylistTransferModal })));
 import { LandingView } from './Landing';
 import { CATALOG_CLAIM, fetchExploreBatch, songKey } from './catalogExplore';
@@ -441,6 +442,115 @@ function TrackTable({ tracks, actions, onRemove }: {
         );
       })}
     </div>
+  );
+}
+
+/**
+ * Octave-style numbered chart rows ("Today's Top Hits"): big rank numeral,
+ * cover, title/artist, duration. Row tap plays within the Top Hits queue;
+ * rank swaps to an equalizer icon while the track is playing.
+ */
+function TopHitsRows({ items, to, actions }: {
+  items: Track[]; to?: string; actions: MusicActions;
+}) {
+  const navigate = useNavigate();
+  const rows = items.slice(0, 8);
+  if (!rows.length) return null;
+  return (
+    <section className="shelf top-hits-shelf">
+      <div className="shelf-heading">
+        <div><h2>Today&apos;s Top Hits</h2><p>The songs everyone&apos;s playing</p></div>
+        {to && (
+          <div className="shelf-actions">
+            <Link to={to} className="see-all">See all <ChevronRight size={14} /></Link>
+          </div>
+        )}
+      </div>
+      <div className="top-hits-list">
+        {rows.map((track, index) => {
+          const isActive = actions.activeId === track.id;
+          return (
+            <div className={`top-hit-row ${isActive ? 'is-active' : ''}`} key={track.id}>
+              <span className="top-hit-rank">{isActive && actions.playing ? <Volume2 size={18} /> : index + 1}</span>
+              <button
+                type="button"
+                className="top-hit-main"
+                onClick={() => actions.play(track, items)}
+                aria-label={`Play ${track.title} by ${track.artist}`}
+              >
+                <span className="top-hit-thumb">
+                  <img src={track.image || defaultCover} alt="" loading="lazy" decoding="async" onError={handleImgError} />
+                  <span><Play size={16} fill="currentColor" /></span>
+                </span>
+                <span className="top-hit-identity">
+                  <strong>{track.title}</strong>
+                  <small>{track.artist}</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                className="top-hit-artist"
+                onClick={() => navigate(`/artist/${encodeURIComponent(track.artist)}`)}
+              >
+                {track.artist}
+              </button>
+              <span className="top-hit-duration">{track.duration ? formatTime(track.duration) : '--:--'}</span>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Octave-style "New Releases": album-card grid grouped from the new-music
+ * tracks. Card tap opens the standard album page for that album/artist.
+ */
+function NewReleasesGrid({ items, to }: { items: Track[]; to?: string }) {
+  const navigate = useNavigate();
+  const seen = new Map<string, { name: string; artist: string; image?: string; count: number }>();
+  const albums: { name: string; artist: string; image?: string; count: number }[] = [];
+  for (const track of items) {
+    const name = track.album || track.title;
+    const key = `${name.toLowerCase()}::${track.artist.toLowerCase()}`;
+    const existing = seen.get(key);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      const entry = { name, artist: track.artist, image: track.image, count: 1 };
+      seen.set(key, entry);
+      albums.push(entry);
+    }
+  }
+  const shown = albums.slice(0, 10);
+  if (!shown.length) return null;
+  return (
+    <section className="shelf new-releases-shelf">
+      <div className="shelf-heading">
+        <div><h2>New Releases</h2><p>Fresh drops</p></div>
+        {to && (
+          <div className="shelf-actions">
+            <Link to={to} className="see-all">See all <ChevronRight size={14} /></Link>
+          </div>
+        )}
+      </div>
+      <div className="album-grid">
+        {shown.map((album) => (
+          <button
+            type="button"
+            className="album-card"
+            key={`${album.name}::${album.artist}`}
+            onClick={() => navigate(`/album/${encodeURIComponent(album.name)}?artist=${encodeURIComponent(album.artist)}`)}
+          >
+            <img src={album.image || defaultCover} alt="" loading="lazy" decoding="async" onError={handleImgError} />
+            <span className="album-card-eyebrow">ALBUM</span>
+            <span className="album-card-name">{album.name}</span>
+            <span className="album-card-artist">{album.artist}{album.count > 1 ? ` · ${album.count} songs` : ''}</span>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -1095,8 +1205,8 @@ function HomeFeedView({ actions }: { actions: MusicActions }) {
         </button>
       </div>
 
-      <MemoRail title="Top Hits" subtitle="The songs everyone's playing" items={topHits} to="/collection/top-hits" actions={actions} />
-      <MemoRail title="New Music" subtitle="Fresh drops" items={newMusic} to="/collection/new-music" actions={actions} />
+      <MemoTopHitsRows items={topHits} to="/collection/top-hits" actions={actions} />
+      <NewReleasesGrid items={newMusic} to="/collection/new-music" />
       <MemoRail title="Trending" subtitle="Burning up right now" items={trending} to="/collection/trending" actions={actions} />
     </div>
   );
@@ -2074,11 +2184,11 @@ export default function App() {
   // toast (and laundry-list changes below). If this never appears, the
   // phone is still running an older APK.
   useEffect(() => {
-    const key = 'zynx-whatsnew-2026-12h';
+    const key = 'zynx-whatsnew-2026-12i';
     try {
       if (!localStorage.getItem(key)) {
         localStorage.setItem(key, '1');
-        setToast('New update: wrong-song plays fixed — right song, full length');
+        setToast('New update: Octave-style Top Hits + New Releases on Home');
       }
     } catch { /* ignore */ }
   }, []);
@@ -4203,7 +4313,7 @@ export default function App() {
           );
         })}
       </div>
-      <div className="sidebar-bottom"><span className="sidebar-divider" /><span className="sidebar-credit">Zynx Player <span className="build-badge">v2026.12h</span></span></div>
+      <div className="sidebar-bottom"><span className="sidebar-divider" /><span className="sidebar-credit">Zynx Player <span className="build-badge">v2026.12i</span></span></div>
     </aside>
 
     <main className="main-scroll" ref={mainRef} onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 12)}>
@@ -4984,7 +5094,7 @@ export default function App() {
           <button type="button" className="pill-button outline-button login-submit login-cta login-guest-simple" onClick={completeGuestFromLogin} disabled={loginBusy}>
             Continue as Guest
           </button>
-          <p className="login-note">Saved on this device only. · v2026.12h</p>
+          <p className="login-note">Saved on this device only. · v2026.12i</p>
         </form>
       </div>
     )}

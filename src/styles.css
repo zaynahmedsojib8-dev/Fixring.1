@@ -5092,3 +5092,75 @@ button, a, input, select, textarea, label, [role="button"] { touch-action: manip
   background: rgba(197, 43, 69, .08);
 }
 .party-code-gate-card .party-pin-input:focus { border-color: var(--accent-soft); box-shadow: 0 0 0 4px rgba(197, 43, 69, .22); }
+
+/* Octave home: numbered Top Hits rows + New Releases album grid (v2026.12i) */
+.top-hits-list { display: flex; flex-direction: column; }
+.top-hit-row {
+  display: flex; align-items: center; gap: 14px;
+  padding: 8px 10px; border-radius: 14px;
+  transition: background 0.2s ease;
+}
+.top-hit-row:hover { background: rgba(255, 255, 255, 0.05); }
+.top-hit-row.is-active { background: rgba(255, 59, 59, 0.10); }
+.top-hit-rank {
+  width: 36px; flex: none; text-align: center;
+  font-size: 22px; font-weight: 800; line-height: 1;
+  color: rgba(255, 255, 255, 0.45);
+  font-variant-numeric: tabular-nums;
+  display: flex; align-items: center; justify-content: center;
+}
+.top-hit-row.is-active .top-hit-rank { color: #ff3b3b; }
+.top-hit-main {
+  display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0;
+  background: none; border: 0; padding: 0; color: inherit;
+  text-align: left; cursor: pointer; font: inherit;
+}
+.top-hit-thumb {
+  position: relative; width: 48px; height: 48px; flex: none;
+  border-radius: 10px; overflow: hidden; background: rgba(255, 255, 255, 0.06);
+}
+.top-hit-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.top-hit-thumb > span {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, 0.45); color: #fff; opacity: 0; transition: opacity 0.18s ease;
+}
+.top-hit-row:hover .top-hit-thumb > span { opacity: 1; }
+.top-hit-identity { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.top-hit-identity strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top-hit-identity small,
+.top-hit-artist { color: rgba(255, 255, 255, 0.55); font-size: 13px; }
+.top-hit-artist {
+  background: none; border: 0; padding: 0; cursor: pointer; font: inherit;
+  max-width: 190px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none;
+}
+.top-hit-artist:hover { color: #fff; text-decoration: underline; }
+.top-hit-duration {
+  color: rgba(255, 255, 255, 0.55); font-size: 13px; flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.album-grid {
+  display: grid; gap: 18px 16px;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+.album-card {
+  background: none; border: 0; padding: 0; color: inherit; font: inherit;
+  text-align: left; cursor: pointer;
+  display: flex; flex-direction: column; gap: 3px; min-width: 0;
+}
+.album-card img {
+  width: 100%; aspect-ratio: 1; object-fit: cover; display: block;
+  border-radius: 14px; background: rgba(255, 255, 255, 0.06);
+  transition: filter 0.2s ease, transform 0.2s ease;
+}
+.album-card:hover img { filter: brightness(1.1); }
+.album-card:active img { transform: scale(0.985); }
+.album-card-eyebrow { font-size: 10px; letter-spacing: 0.14em; font-weight: 700; color: #ff3b3b; margin-top: 6px; }
+.album-card-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.album-card-artist {
+  color: rgba(255, 255, 255, 0.55); font-size: 13px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+@media (max-width: 640px) {
+  .top-hit-artist { display: none; }
+  .album-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 14px 12px; }
+}
