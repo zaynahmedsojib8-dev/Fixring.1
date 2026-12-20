@@ -52,9 +52,10 @@ Deploy hole backend URL hobe jemon: `https://YOUR-SITE.netlify.app`
    `SMTP_USER=apnar@gmail.com`, `SMTP_PASS=` oi 16-letter code ta,
    `MAIL_FROM=apnar@gmail.com`
 
-**Test mode (sudhu checking-er jonno):** env `AUTH_ALLOW_DEV_OTP=true` dile
-mail na pathiyei OTP ta screen-e dekhabe. Public release-er age eta OFF
-kore dio, nahole keu server theke code niye login korte parbe!
+**Zero-setup mode (default):** mail provider na bosale OTP ta app-er
+screen-ei dekhabe, mail pathano lagbe na. Eta testing-er jonno soja, kintu
+keu onno-r email bosalei login korte parbe. Public release-er age env
+`AUTH_REQUIRE_MAIL=true` diye eta OFF kore Resend/SMTP bosaben.
 
 ## 3. GitHub variable bosao (APK jeno server-e connect hoy)
 

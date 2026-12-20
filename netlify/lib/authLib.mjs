@@ -244,7 +244,11 @@ export function mailProviderConfigured() {
 }
 
 export function devOtpAllowed() {
-  return process.env.AUTH_ALLOW_DEV_OTP === 'true';
+  // Simple default: until a mail provider is configured, the OTP is handed
+  // back to the app UI (shown on screen) so login works with zero mail
+  // setup. Set AUTH_REQUIRE_MAIL=true to disable this and require real
+  // email delivery (do that before any public release).
+  return process.env.AUTH_REQUIRE_MAIL !== 'true';
 }
 
 /** Sends the OTP email. Throws on provider failure. Returns 'resend' | 'smtp'. */

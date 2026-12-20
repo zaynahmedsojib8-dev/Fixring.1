@@ -40,8 +40,9 @@ export const handler = async (event) => {
   }
 
   if (devOtpAllowed()) {
-    // Testing only: no mail provider is configured, so hand the code back
-    // to the app UI. Never enable AUTH_ALLOW_DEV_OTP on a public deploy.
+    // No mail provider configured: hand the code back to the app UI so it
+    // shows on screen (zero-setup mode). Set AUTH_REQUIRE_MAIL=true and add
+    // a mail provider before any public release.
     return json(200, { ok: true, devMode: true, devOtp: code, expiresInSec: Math.floor(OTP_TTL_MS / 1000) });
   }
 
