@@ -2074,11 +2074,11 @@ export default function App() {
   // toast (and laundry-list changes below). If this never appears, the
   // phone is still running an older APK.
   useEffect(() => {
-    const key = 'zynx-whatsnew-2026-12c';
+    const key = 'zynx-whatsnew-2026-12d';
     try {
       if (!localStorage.getItem(key)) {
         localStorage.setItem(key, '1');
-        setToast('New update: full songs even without server, party code on top');
+        setToast('New update: Octave animations everywhere + full songs + party code on top');
       }
     } catch { /* ignore */ }
   }, []);
@@ -4189,7 +4189,7 @@ export default function App() {
           );
         })}
       </div>
-      <div className="sidebar-bottom"><span className="sidebar-divider" /><span className="sidebar-credit">Zynx Player <span className="build-badge">v2026.12c</span></span></div>
+      <div className="sidebar-bottom"><span className="sidebar-divider" /><span className="sidebar-credit">Zynx Player <span className="build-badge">v2026.12d</span></span></div>
     </aside>
 
     <main className="main-scroll" ref={mainRef} onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 12)}>
@@ -4966,7 +4966,7 @@ export default function App() {
           <button type="button" className="pill-button outline-button login-submit login-cta login-guest-simple" onClick={completeGuestFromLogin} disabled={loginBusy}>
             Continue as Guest
           </button>
-          <p className="login-note">Saved on this device only. · v2026.12c</p>
+          <p className="login-note">Saved on this device only. · v2026.12d</p>
         </form>
       </div>
     )}
