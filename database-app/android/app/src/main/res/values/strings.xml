@@ -1,7 +1,0 @@
-<?xml version='1.0' encoding='utf-8'?>
-<resources>
-    <string name="app_name">Zynx Database</string>
-    <string name="title_activity_main">Zynx Database</string>
-    <string name="package_name">com.midnightgroups.zynxdatabase</string>
-    <string name="custom_url_scheme">com.midnightgroups.zynxdatabase</string>
-</resources>
