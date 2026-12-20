@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import {
   COUNTRY_OPTIONS, fetchRegionalSongs, findAnyStreamFallback, findPreview, getSearchSuggestions, isLikelySameSong,
-  isFullLengthStream, lookupTrackMetadata, popularSearchQueries, resolveFullTrackStream,
+  isFullLengthStream, isVerifiedFullDuration, lookupTrackMetadata, popularSearchQueries, resolveFullTrackStream,
   searchOfflineCatalog, searchSongs, syncDatabaseCatalog,
 } from './api';
 import {
@@ -20,7 +20,7 @@ import {
 import { cacheVideoId, findYouTubeMatch, findYouTubeMatchCandidates, getCachedVideoId, registerImageFallback, resolveDirectAudioStream, spotifySearch, takeImageFallback } from './spotifyApi';
 import { getYouTubeController } from './youtubePlayer';
 import { applyAudioFx, fxOutputIsSilent, isFxRoutableUrl, EQ_BAND_LABELS, EQ_PRESETS, type EqBands } from './audioFx';
-import { avatarColorFor, clearProfile, guestName, hasSeenLoginV2, hasSeenLoginV3, hashPin, loadProfile, markLoginSeenV2, markLoginSeenV3, saveProfile, verifyPin, type PartyProfile } from './profile';
+import { avatarColorFor, clearProfile, guestName, hasSeenLoginV2, hasSeenLoginV3, hasSeenLoginV4, hashPin, loadProfile, markLoginSeenV2, markLoginSeenV3, markLoginSeenV4, saveProfile, verifyPin, type PartyProfile } from './profile';
 import { PinInput } from './PinInput';
 import { clearCloudSession, fetchCloudMe, getCloudSession, isCloudConfigured, requestGmailOtp, saveCloudSession, verifyGmailOtp as verifyGmailOtpApi, type CloudSession } from './cloudAuth';
 
@@ -2016,7 +2016,7 @@ export default function App() {
   // icon). Identity is on-device: display name + optional 4-digit PIN,
   // shared with Listening Party so members always show the picked name.
   const [partyProfile, setPartyProfile] = useState<PartyProfile | null>(() => loadProfile());
-  const [loginOpen, setLoginOpen] = useState<boolean>(() => !hasSeenLoginV3());
+  const [loginOpen, setLoginOpen] = useState<boolean>(() => !loadProfile() && !hasSeenLoginV4());
   const [loginName, setLoginName] = useState(() => loadProfile()?.name || '');
   const [loginPin, setLoginPin] = useState('');
   const [loginError, setLoginError] = useState('');
@@ -2024,6 +2024,10 @@ export default function App() {
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginShake, setLoginShake] = useState(false);
   const loginNameValid = loginName.trim().length >= 2;
+  // No entry without a choice: until the user logs in / signs up / logs in
+  // with Gmail / continues as guest (all of which save a profile), the
+  // login sheet cannot be dismissed — no cross button, no backdrop tap-out.
+  const canDismissLogin = !!partyProfile;
   const failLogin = (message: string) => { setLoginError(message); setLoginShake(true); window.setTimeout(() => setLoginShake(false), 480); };
   // Gmail OTP cloud login (separate backend database — see src/cloudAuth.ts)
   const [gmailStep, setGmailStep] = useState<'email' | 'code'>('email');
@@ -2054,7 +2058,7 @@ export default function App() {
       }
     }).catch(() => { /* offline or server down — keep the local session quietly */ });
   }, []);
-  const closeLoginSheet = () => { markLoginSeenV2(); markLoginSeenV3(); setLoginOpen(false); setLoginError(''); setGmailStep('email'); setGmailOtp(''); setGmailError(''); setGmailNotice(''); };
+  const closeLoginSheet = () => { if (!partyProfile) return; markLoginSeenV2(); markLoginSeenV3(); markLoginSeenV4(); setLoginOpen(false); setLoginError(''); setGmailStep('email'); setGmailOtp(''); setGmailError(''); setGmailNotice(''); };
   const openLoginSheet = (mode?: 'signup' | 'login') => {
     const saved = loadProfile();
     setPartyProfile(saved);
@@ -2070,7 +2074,7 @@ export default function App() {
   const finishLoginSave = (next: PartyProfile, message: string) => {
     saveProfile(next);
     setPartyProfile(next);
-    markLoginSeenV2(); markLoginSeenV3();
+    markLoginSeenV2(); markLoginSeenV3(); markLoginSeenV4();
     setLoginOpen(false);
     setGmailStep('email'); setGmailOtp(''); setGmailError(''); setGmailNotice('');
     setLoginPin('');
@@ -2103,7 +2107,7 @@ export default function App() {
       const ok = await verifyPin(saved, loginPin);
       if (!ok) { failLogin('Wrong PIN. Try again, or continue as guest below.'); return; }
     setPartyProfile(saved);
-    markLoginSeenV2(); markLoginSeenV3();
+    markLoginSeenV2(); markLoginSeenV3(); markLoginSeenV4();
     setLoginOpen(false);
     setLoginPin('');
     setLoginError('');
@@ -2183,6 +2187,13 @@ export default function App() {
   const [newPlaylistFiles, setNewPlaylistFiles] = useState<File[]>([]);
   const [lyrics, setLyrics] = useState<LyricsData | null>(null);
   const [lyricsLoading, setLyricsLoading] = useState(false);
+  // Lyrics PREVIEW mode: viewing another song's lyrics never interrupts
+  // the song that is currently playing (user taps Play in the preview to
+  // actually switch songs).
+  const [lyricsPreviewTrack, setLyricsPreviewTrack] = useState<Track | null>(null);
+  const [lyricsPreview, setLyricsPreview] = useState<LyricsData | null>(null);
+  const [lyricsPreviewLoading, setLyricsPreviewLoading] = useState(false);
+  const lyricsPreviewReqRef = useRef(0);
   const lyricsFitRef = useRef<number>(0);
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [lyricsStudioOpen, setLyricsStudioOpen] = useState(false);
@@ -2772,7 +2783,7 @@ export default function App() {
       if (track.source === 'spotify' && !track.youtubeId) {
         const exactStream = await resolveFullTrackStream(displayTrack, targetBitrate).catch(() => null);
         if (request !== requestRef.current) return;
-        if (exactStream?.url && isFullLengthStream(exactStream.url)) {
+        if (exactStream?.url && (exactStream.full || isFullLengthStream(exactStream.url) || isVerifiedFullDuration(exactStream.duration, displayTrack.duration))) {
           const playable: Track = {
             ...displayTrack,
             previewUrl: exactStream.url,
@@ -2884,7 +2895,8 @@ export default function App() {
       const resolved = await resolveFullTrackStream(displayTrack, targetBitrate);
       if (request !== requestRef.current) return;
       let streamUrl = resolved.url || displayTrack.previewUrl;
-      if (!streamUrl || !isFullLengthStream(streamUrl)) {
+      let streamIsFull = !!(resolved.full || isFullLengthStream(streamUrl) || isVerifiedFullDuration(resolved.duration, displayTrack.duration));
+      if (!streamUrl || !streamIsFull) {
         // Hunt for a full-length stream across the free catalog — verified matches only
         const results = await searchSongs(`${displayTrack.title} ${displayTrack.artist}`.trim()).catch(() => []);
         if (request !== requestRef.current) return;
@@ -2892,12 +2904,13 @@ export default function App() {
         const match = verified.find((s) => isFullLengthStream(s.previewUrl)) || verified.find((s) => s.previewUrl);
         if (match?.previewUrl && isFullLengthStream(match.previewUrl)) {
           streamUrl = match.previewUrl;
+          streamIsFull = true;
           setToast('Found full-length stream');
         } else if (match?.previewUrl && !streamUrl) {
           streamUrl = match.previewUrl;
         }
       }
-      if (!streamUrl || !isFullLengthStream(streamUrl)) {
+      if (!streamUrl || !(streamIsFull || isFullLengthStream(streamUrl))) {
         // Universal safety net: full-length YouTube match (keyless search),
         // so every song can play in full even without a backend/Saavn hit.
         const ytCandidates = await findYouTubeMatchCandidates(displayTrack).catch(() => []);
@@ -3526,9 +3539,25 @@ export default function App() {
   }
 
   function handleViewLyrics(track: Track) {
-    if (!activeTrack || activeTrack.id !== track.id) {
-      playTrack(track);
+    if (activeTrack && activeTrack.id === track.id) {
+      setLyricsPreviewTrack(null);
+      closeNowPlaying();
+      setLyricsStudioOpen(false);
+      navigate('/lyrics');
+      return;
     }
+    // Clicking "View lyrics" must NOT change the playing song. Open a
+    // preview of this track's lyrics instead; pressing Play there is the
+    // only way playback switches.
+    const requestId = ++lyricsPreviewReqRef.current;
+    setLyricsPreviewTrack(track);
+    setLyricsPreview(null);
+    setLyricsPreviewLoading(true);
+    const controller = new AbortController();
+    void fetchLyrics(track, controller.signal)
+      .then((result) => { if (lyricsPreviewReqRef.current === requestId) setLyricsPreview(result); })
+      .catch(() => { if (lyricsPreviewReqRef.current === requestId) setLyricsPreview(null); })
+      .finally(() => { if (lyricsPreviewReqRef.current === requestId) setLyricsPreviewLoading(false); });
     closeNowPlaying();
     setLyricsStudioOpen(false);
     navigate('/lyrics');
@@ -3868,7 +3897,8 @@ export default function App() {
     },
   };
   const openFullScreenLyrics = () => {
-    if (!activeTrack) playList(topHits);
+    if (!activeTrack) { setToast('Play a song first, then open its lyrics'); return; }
+    setLyricsPreviewTrack(null);
     closeNowPlaying();
     setLyricsStudioOpen(false);
     navigate('/lyrics');
@@ -3931,10 +3961,12 @@ export default function App() {
       </Suspense>
     );
   } else if (path === '/lyrics') {
+    const shownTrack = (lyricsPreviewTrack && lyricsPreviewTrack.id !== activeTrack?.id) ? lyricsPreviewTrack : activeTrack;
+    const isLyricsPreview = !!shownTrack && shownTrack !== activeTrack;
     const remaining = Math.max(0, duration - currentTime);
     content = (
       <div
-        className="np-ref-page"
+        className={`np-ref-page${isLyricsPreview ? ' is-preview' : ''}`}
         style={{
           '--lyric-c1': coverPalette.c1,
           '--lyric-c2': coverPalette.c2,
@@ -3943,13 +3975,13 @@ export default function App() {
         } as CSSProperties}
       >
         <AmbientBackdrop
-          cover={activeTrack?.image || defaultCover}
+          cover={shownTrack?.image || defaultCover}
           palette={coverPalette}
           paused={!playing}
         />
 
         <div className="np-ref-shell">
-          {activeTrack ? (
+          {shownTrack ? (
             <div className="np-ref-grid">
               <div className="np-ref-left">
                 <div className="np-compact-top">
@@ -3957,19 +3989,20 @@ export default function App() {
                     <ChevronDown size={20} />
                   </button>
                   <div className="np-ref-art-card">
-                    <img src={activeTrack.image || defaultCover} alt={activeTrack.title} onError={handleImgError} />
+                    <img src={shownTrack.image || defaultCover} alt={shownTrack.title} onError={handleImgError} />
                   </div>
                   <div className="np-ref-title-text">
-                    <h1>{activeTrack.title}</h1>
+                    <h1>{shownTrack.title}</h1>
                     <p>
-                      <Link to={`/artist/${encodeURIComponent(activeTrack.artist)}`}>{activeTrack.artist}</Link>
-                      {activeTrack.album && activeTrack.album.toLowerCase() !== activeTrack.title.toLowerCase() ? (
+                      <Link to={`/artist/${encodeURIComponent(shownTrack.artist)}`}>{shownTrack.artist}</Link>
+                      {shownTrack.album && shownTrack.album.toLowerCase() !== shownTrack.title.toLowerCase() ? (
                         <>
                           <span className="np-dot">•</span>
-                          <span>{activeTrack.album}</span>
+                          <span>{shownTrack.album}</span>
                         </>
                       ) : null}
                     </p>
+                    {isLyricsPreview && <p className="lyrics-preview-note">Lyrics preview — your playing song is unchanged. Tap Play to switch to this song.</p>}
                   </div>
                   <div className="np-ref-transport">
                     <button type="button" className={shuffle ? 'control-active' : ''} aria-label="Shuffle" onClick={() => setShuffle(!shuffle)}>
@@ -3978,8 +4011,8 @@ export default function App() {
                     <button type="button" aria-label="Previous" onClick={previousTrack}>
                       <SkipBack size={20} fill="currentColor" />
                     </button>
-                    <button type="button" className="np-ref-play" aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlayback}>
-                      {resolving ? <LoaderCircle className="spin" size={20} /> : playing ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
+                    <button type="button" className="np-ref-play" aria-label={isLyricsPreview ? 'Play this song' : playing ? 'Pause' : 'Play'} onClick={isLyricsPreview ? () => { setLyricsPreviewTrack(null); playTrack(shownTrack); } : togglePlayback}>
+                      {isLyricsPreview ? <Play size={20} fill="currentColor" /> : resolving ? <LoaderCircle className="spin" size={20} /> : playing ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
                     </button>
                     <button type="button" aria-label="Next" onClick={() => nextTrack()}>
                       <SkipForward size={20} fill="currentColor" />
@@ -3996,24 +4029,24 @@ export default function App() {
                   <div className="np-ref-bottom-bar">
                     <button
                       type="button"
-                      className={`np-circle-btn ${actions.isLiked(activeTrack) ? 'is-liked' : ''}`}
+                      className={`np-circle-btn ${actions.isLiked(shownTrack) ? 'is-liked' : ''}`}
                       aria-label="Like"
                       title="Like"
-                      onClick={() => toggleLike(activeTrack)}
+                      onClick={() => toggleLike(shownTrack)}
                     >
-                      <Heart size={17} fill={actions.isLiked(activeTrack) ? 'currentColor' : 'none'} />
+                      <Heart size={17} fill={actions.isLiked(shownTrack) ? 'currentColor' : 'none'} />
                     </button>
                     <button
                       type="button"
-                      className={`np-circle-btn ${actions.isSavedOffline(activeTrack) ? 'control-active' : ''}`}
-                      title={actions.isDownloading(activeTrack) ? 'Downloading...' : actions.isSavedOffline(activeTrack) ? 'Downloaded' : 'Download'}
-                      aria-label={actions.isDownloading(activeTrack) ? 'Downloading' : actions.isSavedOffline(activeTrack) ? 'Downloaded' : 'Download'}
-                      disabled={actions.isDownloading(activeTrack)}
-                      onClick={() => actions.saveOffline(activeTrack)}
+                      className={`np-circle-btn ${actions.isSavedOffline(shownTrack) ? 'control-active' : ''}`}
+                      title={actions.isDownloading(shownTrack) ? 'Downloading...' : actions.isSavedOffline(shownTrack) ? 'Downloaded' : 'Download'}
+                      aria-label={actions.isDownloading(shownTrack) ? 'Downloading' : actions.isSavedOffline(shownTrack) ? 'Downloaded' : 'Download'}
+                      disabled={actions.isDownloading(shownTrack)}
+                      onClick={() => actions.saveOffline(shownTrack)}
                     >
-                      {actions.isDownloading(activeTrack) ? <LoaderCircle className="spin" size={16} /> : actions.isSavedOffline(activeTrack) ? <Check size={16} /> : <Download size={16} />}
+                      {actions.isDownloading(shownTrack) ? <LoaderCircle className="spin" size={16} /> : actions.isSavedOffline(shownTrack) ? <Check size={16} /> : <Download size={16} />}
                     </button>
-                    <button type="button" className="np-circle-btn" title="Lyrics" aria-label="Lyrics" onClick={() => actions.openSongOptions(activeTrack, 'lyrics')}>
+                    <button type="button" className="np-circle-btn" title="Lyrics" aria-label="Lyrics" onClick={() => actions.openSongOptions(shownTrack, 'lyrics')}>
                       <ClipboardPaste size={16} />
                     </button>
                     <button type="button" className={`np-circle-btn ${queueOpen ? 'control-active' : ''}`} title="Queue" aria-label="Queue" onClick={() => setQueueOpen(!queueOpen)}>
@@ -4055,17 +4088,17 @@ export default function App() {
 
               <div className="np-ref-right">
                 <LyricsPanel
-                  key={`page-${activeTrack.id}`}
+                  key={`page-${shownTrack.id}`}
                   audioRef={audioRef}
-                  lyrics={lyrics}
-                  loading={lyricsLoading}
-                  preview={sourceInfo?.kind === 'preview' && !isFullLengthStream(audioSrc)}
+                  lyrics={isLyricsPreview ? lyricsPreview : lyrics}
+                  loading={isLyricsPreview ? lyricsPreviewLoading : lyricsLoading}
+                  preview={!isLyricsPreview && sourceInfo?.kind === 'preview' && !isFullLengthStream(audioSrc)}
                   losslessLabel={qualityLabel}
-                  onSeek={seek}
-                  onImport={() => requestLyrics(activeTrack)}
-                  onOpenPaste={() => actions.openSongOptions(activeTrack, 'lyrics')}
+                  onSeek={isLyricsPreview ? () => { /* preview: seeking would move the other song */ } : seek}
+                  onImport={() => requestLyrics(shownTrack)}
+                  onOpenPaste={() => actions.openSongOptions(shownTrack, 'lyrics')}
                   onFind={findLocalLyricsOnline}
-                  onSaveLyrics={(lrc) => { void applyCustomLyricsToTrack(activeTrack, lrc); }}
+                  onSaveLyrics={(lrc) => { void applyCustomLyricsToTrack(shownTrack, lrc); }}
                 />
               </div>
             </div>
@@ -4267,10 +4300,10 @@ export default function App() {
       className={`player-bar floating-mini-player ${activeTrack ? 'has-track' : ''} ${path === '/lyrics' || lyricsStudioOpen ? 'bar-hidden' : ''}`}
       style={
         path === '/lyrics' || lyricsStudioOpen
-          ? ({ transform: 'translate3d(0, 130vh, 0)', opacity: 0, pointerEvents: 'none' } as CSSProperties)
+          ? ({ transform: 'translate3d(0, 130vh, 0)', opacity: 0, pointerEvents: 'none', '--player-glow': coverPalette.glow } as CSSProperties)
           : miniPlayerPos.x || miniPlayerPos.y
-            ? ({ transform: `translate3d(${miniPlayerPos.x}px, ${miniPlayerPos.y}px, 0)` } as CSSProperties)
-            : undefined
+            ? ({ transform: `translate3d(${miniPlayerPos.x}px, ${miniPlayerPos.y}px, 0)`, '--player-glow': coverPalette.glow } as CSSProperties)
+            : ({ '--player-glow': coverPalette.glow } as CSSProperties)
       }
     >
       <div className="player-track">
@@ -4827,7 +4860,7 @@ export default function App() {
       </form></div>}
 
     {loginOpen && (
-      <div className="modal-backdrop login-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeLoginSheet(); }}>
+      <div className="modal-backdrop login-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && canDismissLogin) closeLoginSheet(); }}>
         <form
           className={`create-modal login-modal pro-login${loginShake ? ' shake' : ''}`}
           role="dialog"
@@ -4835,12 +4868,14 @@ export default function App() {
           aria-label="Log in or sign up to Zynx Player"
           onSubmit={(event) => { event.preventDefault(); if (gmailStep === 'code') { void submitGmailOtp(); } else { void (loginMode === 'login' && partyProfile?.hasPin ? completeLoginWithPin() : completeSignUp()); } }}
         >
-          <button type="button" className="icon-button login-close" aria-label="Close login" onClick={closeLoginSheet}><X size={19} /></button>
+          {canDismissLogin && (
+            <button type="button" className="icon-button login-close" aria-label="Close login" onClick={closeLoginSheet}><X size={19} /></button>
+          )}
 
           <div className="login-simple-head">
             <img className="login-logo" src={logoUrl} alt="Zynx Player" />
             <h2>Welcome to Zynx</h2>
-            <p>Login or sign up to continue</p>
+            <p>Login, sign up, or continue as guest to enter</p>
           </div>
 
           <section className="gmail-card" aria-label="Login with Gmail">

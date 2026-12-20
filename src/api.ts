@@ -1,6 +1,7 @@
 import { allFeaturedTracks, defaultCover, type Track } from './data';
 import { expandRegionalSearchTerm } from './catalogExtras';
 import { absoluteApiUrl, apiUrl, nativeGetJson } from './apiBase';
+import { cloudBaseUrl } from './cloudAuth';
 
 type ItunesSong = {
   trackId?: number;
@@ -59,6 +60,19 @@ function strictNormalize(value: string) {
 export function isFullLengthStream(url?: string) {
   if (!url) return false;
   return url.includes('saavncdn.com') || url.includes('/api/fullmusic/stream') || url.startsWith('blob:');
+}
+
+/**
+ * Duration proof that a resolved stream is the FULL song, not a 30-second
+ * preview: candidates under 40s are previews; when the expected duration
+ * is known the stream must cover at least 60% of it.
+ */
+export function isVerifiedFullDuration(candidateDuration?: number, expectedDuration?: number) {
+  const a = Number(candidateDuration || 0);
+  const b = Number(expectedDuration || 0);
+  if (!a || a < 40) return false;
+  if (b >= 90) return a >= b * 0.6;
+  return a >= 45;
 }
 
 export function cleanFileTitle(raw: string) {
@@ -518,7 +532,8 @@ async function fetchItunesTracks(term: string, signal?: AbortSignal, country = '
 
 async function fetchOctaveCatalogTracks(term: string, signal?: AbortSignal): Promise<Track[]> {
   const params = new URLSearchParams({ query: term, limit: '20' });
-  const response = await fetch(`https://api.octavestreaming.com/api/search/tracks?${params}`, { signal });
+  const effectiveSignal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(3500) : signal;
+  const response = await fetch(`https://api.octavestreaming.com/api/search/tracks?${params}`, { signal: effectiveSignal });
   if (!response.ok) return [];
   const data = (await response.json()) as { results?: OctaveSearchTrack[] };
   return (data.results || [])
@@ -650,17 +665,46 @@ export async function searchSongs(
 export async function resolveFullTrackStream(
   track: Track,
   bitrate: '128' | '320' = '320',
-): Promise<{ url?: string; duration?: number; image?: string }> {
+): Promise<{ url?: string; duration?: number; image?: string; full?: boolean; source?: string }> {
   if (track.previewUrl && track.previewUrl.includes('saavncdn.com')) {
     const adjustedUrl = bitrate === '128'
       ? track.previewUrl.replace('_320.mp4', '_160.mp4')
       : track.previewUrl.replace('_160.mp4', '_320.mp4');
-    return { url: adjustedUrl, duration: track.duration, image: track.image };
+    return { url: adjustedUrl, duration: track.duration, image: track.image, full: true, source: 'jiosaavn' };
   }
   if (track.previewUrl && track.previewUrl.includes('/api/fullmusic/stream')) {
     const hasBitrate = track.previewUrl.includes('bitrate=');
     const streamUrl = hasBitrate ? track.previewUrl : `${track.previewUrl}&bitrate=${bitrate}`;
-    return { url: absoluteApiUrl(streamUrl), duration: track.duration, image: track.image };
+    return { url: absoluteApiUrl(streamUrl), duration: track.duration, image: track.image, full: true, source: 'fullmusic' };
+  }
+  // Strong server lane FIRST: the multi-source resolver on the deployed
+  // backend (JioSaavn + YouTube Innertube + Piped/Invidious mirrors). It
+  // only returns streams whose title/artist match AND whose duration
+  // proves they are not 30-second previews, so a wrong/preview stream can
+  // never win here. Direct function path keeps it working on Netlify Drop
+  // deploys where /api/* redirects are ignored.
+  try {
+    const strongParams = new URLSearchParams({
+      title: track.title,
+      artist: track.artist,
+      bitrate,
+      ...(track.duration ? { duration: String(Math.round(track.duration)) } : {}),
+    });
+    const strongRes = await fetchWithTimeout(`${cloudBaseUrl()}/.netlify/functions/resolve-track?${strongParams}`, undefined, 14000);
+    if (strongRes.ok) {
+      const strong = (await strongRes.json().catch(() => null)) as { verified?: boolean; url?: string; duration?: number; source?: string; image?: string | null } | null;
+      if (strong?.verified && strong.url) {
+        return {
+          url: strong.url,
+          duration: strong.duration || track.duration,
+          image: track.image && track.image !== defaultCover ? track.image : (strong.image || track.image),
+          full: true,
+          source: strong.source,
+        };
+      }
+    }
+  } catch {
+    // Fall through to the legacy backend/catalog lanes below
   }
   try {
     const params = new URLSearchParams({ title: track.title, artist: track.artist, bitrate });
@@ -674,6 +718,7 @@ export async function resolveFullTrackStream(
           url: resolvedTrack.previewUrl,
           duration: data.track.duration || track.duration,
           image: track.image && track.image !== defaultCover ? track.image : data.track.image,
+          full: isFullLengthStream(resolvedTrack.previewUrl),
         };
       }
     }
@@ -711,12 +756,13 @@ export async function resolveFullTrackStream(
         url: absoluteApiUrl(verified[0].previewUrl),
         duration: verified[0].duration || track.duration,
         image: track.image && track.image !== defaultCover ? track.image : verified[0].image,
+        full: true,
       };
     }
   }
   // No verified full-length stream: keep the requested song's own preview
   // (correct song) instead of gambling on an unverified match.
-  return { url: absoluteApiUrl(track.previewUrl), duration: track.duration, image: track.image };
+  return { url: absoluteApiUrl(track.previewUrl), duration: track.duration, image: track.image, full: false };
 }
 
 export async function findPreview(track: Track): Promise<string | undefined> {

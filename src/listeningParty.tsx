@@ -915,9 +915,9 @@ export function ListeningPartyView({
               </>
             ) : (
               <>
-                <h2>Log in / Sign up to Party</h2>
+                <h2>Listening Party</h2>
                 <p className="party-gate-sub">
-                  Your name shows in the member list and chat. Create a profile, log in with your PIN, or continue as guest — then start or join a room.
+                  Jam together in perfect sync. Enter a friend&apos;s room code to jump straight in, or start your own room — your name shows in members + chat.
                 </p>
 
                 <div className="party-gate-form">
@@ -939,6 +939,41 @@ export function ListeningPartyView({
                       <button type="button" className="pill-button outline-button party-gate-submit" onClick={continueAsGuest}><Users size={15} /> Continue as Guest instead</button>
                     </form>
                   ) : (<>
+                  <form className="party-gate-form" onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!gateCode.trim()) { setGateError('Enter your friend\'s Room Code.'); return; }
+                    void persistProfile(gateName.trim() || nicknameRef.current || 'Friend', false, gatePin);
+                    void enterRoomWithCode(gateCode, gateName, false);
+                  }}>
+                    <label className="party-gate-field">
+                      <span>Enter 4-digit room code</span>
+                      <input
+                        className="party-pin-input"
+                        value={gateCode}
+                        placeholder="e.g. 8492"
+                        maxLength={12}
+                        autoFocus
+                        onChange={(e) => { setGateCode(e.target.value.toUpperCase()); setGateError(''); }}
+                      />
+                    </label>
+                    {gateError && <p className="party-gate-error">{gateError}</p>}
+                    <button type="submit" className="pill-button outline-button party-gate-submit" disabled={joining}>
+                      {joining ? <LoaderCircle size={16} className="spin" /> : <LogIn size={16} />}
+                      Join Friend&apos;s Room
+                    </button>
+                  </form>
+
+                  <div className="login-divider"><span>or log in / sign up</span></div>
+
+<button type="button" className="pill-button outline-button party-gate-submit" onClick={() => {
+                    const chosen = gateName.trim() || 'Host';
+                    setNickname(chosen);
+                    nicknameRef.current = chosen;
+                    void persistProfile(chosen, false, gatePin);
+                    handleCreateRoom();
+                  }}>
+                    <Plus size={16} /> Create New Room &amp; Become Host
+                  </button>
                   <label className="party-gate-field">
                     <span>Your name</span>
                     <input
@@ -971,38 +1006,7 @@ export function ListeningPartyView({
                   <button type="button" className="pill-button outline-button party-gate-submit" onClick={continueAsGuest}>
                     <Users size={15} /> Continue as Guest
                   </button>
-                  <button type="button" className="pill-button outline-button party-gate-submit" onClick={() => {
-                    const chosen = gateName.trim() || 'Host';
-                    setNickname(chosen);
-                    nicknameRef.current = chosen;
-                    void persistProfile(chosen, false, gatePin);
-                    handleCreateRoom();
-                  }}>
-                    <Plus size={16} /> Create New Room &amp; Become Host
-                  </button>
-
-                  <form className="party-gate-form" onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!gateCode.trim()) { setGateError('Enter your friend\'s Room Code.'); return; }
-                    void persistProfile(gateName.trim() || nicknameRef.current || 'Friend', false, gatePin);
-                    void enterRoomWithCode(gateCode, gateName, false);
-                  }}>
-                    <label className="party-gate-field">
-                      <span>Or enter friend&apos;s code</span>
-                      <input
-                        className="party-pin-input"
-                        value={gateCode}
-                        placeholder="e.g. 8492"
-                        maxLength={12}
-                        onChange={(e) => { setGateCode(e.target.value.toUpperCase()); setGateError(''); }}
-                      />
-                    </label>
-                    {gateError && <p className="party-gate-error">{gateError}</p>}
-                    <button type="submit" className="pill-button outline-button party-gate-submit" disabled={joining}>
-                      {joining ? <LoaderCircle size={16} className="spin" /> : <LogIn size={16} />}
-                      Join Friend&apos;s Room
-                    </button>
-                  </form>
+                  
                   </>)}
                 </div>
               </>
@@ -1024,6 +1028,32 @@ export function ListeningPartyView({
             Log out
           </button>
         )}
+      </div>
+
+      <div className="party-top-bar party-join-hero">
+        <div className="party-join-hero-copy"><h2>Join a room</h2><p>Type the 4-digit code your friend sent you — no scrolling, no hunting for tabs.</p></div>
+        <label className="party-inline-field">
+          <span>Your Name</span>
+          <input value={nickname} maxLength={24} onChange={(e) => setNickname(e.target.value)} />
+        </label>
+        <form className="party-join-form" onSubmit={handleJoinForm}>
+          <KeyRound size={15} />
+          <input
+            placeholder={`Friend's Room Code (e.g. ${roomPin})`}
+            value={joinCodeInput}
+            onChange={(e) => setJoinCodeInput(e.target.value)}
+          />
+          <button type="submit" className="pill-button accent-button small-pill">
+            <LogIn size={13} /> Join
+          </button>
+        </form>
+        <button
+          type="button"
+          className={`pill-button small-pill ${autoSync ? 'accent-button' : 'outline-button'}`}
+          onClick={() => setAutoSync((v) => !v)}
+        >
+          <Sparkles size={14} /> {autoSync ? 'Auto-Sync On' : 'Auto-Sync Off'}
+        </button>
       </div>
 
       <header className="party-hero">
@@ -1099,31 +1129,6 @@ export function ListeningPartyView({
           </button>
         </div>
       </header>
-
-      <div className="party-top-bar">
-        <label className="party-inline-field">
-          <span>Your Name</span>
-          <input value={nickname} maxLength={24} onChange={(e) => setNickname(e.target.value)} />
-        </label>
-        <form className="party-join-form" onSubmit={handleJoinForm}>
-          <KeyRound size={15} />
-          <input
-            placeholder={`Friend's Room Code (e.g. ${roomPin})`}
-            value={joinCodeInput}
-            onChange={(e) => setJoinCodeInput(e.target.value)}
-          />
-          <button type="submit" className="pill-button accent-button small-pill">
-            <LogIn size={13} /> Join
-          </button>
-        </form>
-        <button
-          type="button"
-          className={`pill-button small-pill ${autoSync ? 'accent-button' : 'outline-button'}`}
-          onClick={() => setAutoSync((v) => !v)}
-        >
-          <Sparkles size={14} /> {autoSync ? 'Auto-Sync On' : 'Auto-Sync Off'}
-        </button>
-      </div>
 
       <div className="party-voice-bar">
         {!voiceJoined ? (

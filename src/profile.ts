@@ -23,6 +23,7 @@ export type PartyProfile = {
 const PROFILE_KEY = 'zynx-party-profile-v1';
 const LOGIN_V2_KEY = 'zynx-login-v2-done';
 const LOGIN_V3_KEY = 'zynx-login-v3-done';
+const LOGIN_V4_KEY = 'zynx-login-v4-done';
 
 /** True once the user has seen/completed the app-level login sheet (v2). */
 export function hasSeenLoginV2(): boolean {
@@ -40,6 +41,16 @@ export function hasSeenLoginV3(): boolean {
 
 export function markLoginSeenV3(): void {
   try { localStorage.setItem(LOGIN_V3_KEY, '1'); } catch { /* ignore */ }
+}
+
+/** True once the user actually entered via login/sign-up/Gmail/guest (v4).
+ *  Unlike v2/v3, merely dismissing the sheet never sets this. */
+export function hasSeenLoginV4(): boolean {
+  try { return localStorage.getItem(LOGIN_V4_KEY) === '1'; } catch { return true; }
+}
+
+export function markLoginSeenV4(): void {
+  try { localStorage.setItem(LOGIN_V4_KEY, '1'); } catch { /* ignore */ }
 }
 
 export function loadProfile(): PartyProfile | null {

@@ -4,4 +4,5 @@
 /api/admin/users /.netlify/functions/auth-admin 200
 /api/fullmusic/* /.netlify/functions/fullmusic/:splat 200
 /api/spotify/* /.netlify/functions/spotify/:splat 200
+/api/resolve-track /.netlify/functions/resolve-track 200
 /* /index.html 200

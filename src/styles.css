@@ -4857,3 +4857,79 @@ button, a, input, select, textarea, label, [role="button"] { touch-action: manip
 .pip-drag-icon { display: none; }
 .pip-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, .22); }
 .pip-progress > span { display: block; height: 100%; background: rgba(255, 255, 255, .92); }
+
+/* ================= OCTAVE-STYLE PRO UI + ANIMATIONS + SPEED ================= */
+/* GPU-friendly entrance: transform/opacity only, so pages feel instant. */
+@keyframes zynxPageIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.page { animation: zynxPageIn .32s cubic-bezier(.22, .9, .32, 1) both; }
+.party-code-gate-card, .party-join-hero { animation: zynxPageIn .3s cubic-bezier(.22, .9, .32, 1) both; }
+
+/* Off-screen shelves skip rendering until scrolled near — faster scroll. */
+.shelf { content-visibility: auto; contain-intrinsic-size: auto 240px; }
+
+@media (hover: hover) {
+  .media-card { transition: transform .25s ease; }
+  .media-card:hover { transform: translateY(-4px); }
+  .song-row { transition: background-color .15s ease; }
+}
+
+/* Floating player: gentle breathing glow tinted by the album art
+   (Octave-style adaptive theming). Box-shadow only — the drag transform
+   stays untouched, so dragging never fights the animation. */
+@keyframes zynxFloatGlow {
+  from { box-shadow: 0 14px 38px rgba(0, 0, 0, .48), 0 0 26px var(--player-glow, transparent), inset 0 1px 0 rgba(255, 255, 255, .10); }
+  to { box-shadow: 0 18px 46px rgba(0, 0, 0, .58), 0 0 42px var(--player-glow, transparent), inset 0 1px 0 rgba(255, 255, 255, .13); }
+}
+.player-bar.floating-mini-player { animation: zynxFloatGlow 5s ease-in-out infinite alternate; }
+.pip-floating-window { animation: zynxFloatGlow 5s ease-in-out infinite alternate; }
+
+/* Lighter blur on phones = smoother scrolling, same glassy look. */
+@media (max-width: 767px) {
+  .player-bar.floating-mini-player,
+  .pip-floating-window {
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+  }
+}
+
+/* Lyrics preview mode: transport belongs to the playing song, so in a
+   preview only the Play-this-song button stays visible. */
+.lyrics-preview-note {
+  margin: 10px 0 0; padding: 8px 11px; border-radius: 10px;
+  font-size: 12.5px; line-height: 1.45; color: #f3d9de;
+  background: rgba(197, 43, 69, .18); border: 1px solid rgba(197, 43, 69, .35);
+}
+.np-ref-page.is-preview .np-ref-transport > button:not(.np-ref-play),
+.np-ref-page.is-preview .np-ref-seek { display: none !important; }
+
+/* Party: direct join card at the very top (Octave-room style entry). */
+.party-join-hero {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+  padding: 18px; margin: 0 0 18px; border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, .14);
+  background: linear-gradient(135deg, rgba(197, 43, 69, .22), rgba(255, 255, 255, .05) 58%);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .08);
+}
+.party-join-hero-copy { flex: 1 1 220px; min-width: 0; }
+.party-join-hero-copy h2 { margin: 0 0 4px; font-size: 19px; font-weight: 900; letter-spacing: -.01em; }
+.party-join-hero-copy p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.party-join-hero .party-join-form { flex: 1 1 260px; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.party-join-hero .party-join-form input {
+  flex: 1; min-width: 0; height: 48px; padding: 0 14px; border-radius: 13px;
+  font-size: 15px; font-weight: 700; letter-spacing: .06em; color: #fff;
+  background: rgba(0, 0, 0, .35); border: 1px solid rgba(255, 255, 255, .22); outline: none;
+}
+.party-join-hero .party-join-form input:focus { border-color: var(--accent-soft); box-shadow: 0 0 0 4px rgba(197, 43, 69, .22); }
+.party-join-hero .party-join-form button { height: 48px; padding: 0 20px; border-radius: 13px; font-size: 14px; font-weight: 800; flex: none; }
+.party-stage-card {
+  background: radial-gradient(120% 140% at 20% 0%, rgba(197, 43, 69, .16), transparent 55%), rgba(255, 255, 255, .03);
+}
+.party-vinyl-art { filter: drop-shadow(0 14px 30px rgba(0, 0, 0, .55)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .page, .party-code-gate-card, .party-join-hero,
+  .player-bar.floating-mini-player, .pip-floating-window { animation: none !important; }
+}

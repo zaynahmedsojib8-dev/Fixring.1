@@ -381,7 +381,7 @@ export async function findYouTubeMatch(track: Track, signal?: AbortSignal): Prom
   return remote;
 }
 
-export type DirectAudioStream = { url: string; videoId: string };
+export type DirectAudioStream = { url: string; videoId: string; duration?: number };
 
 const PIPED_STREAM_INSTANCES = [
   'https://pipedapi.adminforge.de',
@@ -438,17 +438,19 @@ export async function resolveDirectAudioStream(videoIds: string[]): Promise<Dire
     for (const base of PIPED_STREAM_INSTANCES) {
       attempts.push((async () => {
         const json = await getJsonAny(`${base}/streams/${id}`, 6000);
-        const streams = (json as { audioStreams?: Record<string, unknown>[] } | null)?.audioStreams;
+        const streams = (json as { audioStreams?: Record<string, unknown>[]; duration?: number } | null)?.audioStreams;
         const url = pickAudioUrl(streams, ['mimeType', 'type'], true);
-        return url ? { url, videoId: id } : null;
+        const duration = Number((json as { duration?: number } | null)?.duration || 0) || undefined;
+        return url ? { url, videoId: id, duration } : null;
       })());
     }
     for (const base of INVIDIOUS_STREAM_INSTANCES) {
       attempts.push((async () => {
-        const json = await getJsonAny(`${base}/api/v1/videos/${id}?fields=adaptiveFormats`, 6000);
+        const json = await getJsonAny(`${base}/api/v1/videos/${id}`, 6000);
         const formats = (json as { adaptiveFormats?: Record<string, unknown>[] } | null)?.adaptiveFormats;
         const url = pickAudioUrl(formats, ['type', 'mimeType'], true);
-        return url ? { url, videoId: id } : null;
+        const duration = Number((json as { lengthSeconds?: number | string } | null)?.lengthSeconds || 0) || undefined;
+        return url ? { url, videoId: id, duration } : null;
       })());
     }
   }
