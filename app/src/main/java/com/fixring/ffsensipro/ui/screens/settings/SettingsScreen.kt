@@ -481,6 +481,15 @@ private fun PendingSettingsDialog(
             onConfirm = onConfirm,
             onDismiss = onDismiss,
         )
+        SettingsAction.ClearSavedValues -> ConfirmDialog(
+            title = "Forget the saved setup?",
+            message = "FF SENSI PRO stops remembering the values you applied. The settings already " +
+                "written to this phone are untouched, and Restore / Reset keep working.",
+            confirmLabel = "Forget",
+            destructive = true,
+            onConfirm = onConfirm,
+            onDismiss = onDismiss,
+        )
         SettingsAction.BackupNow -> ConfirmDialog(
             title = "Capture current settings?",
             message = "Reads every supported setting and stores its current value. Nothing is changed.",

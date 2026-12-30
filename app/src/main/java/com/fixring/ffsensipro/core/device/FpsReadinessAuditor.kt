@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.hardware.display.DisplayManager
 import android.os.PowerManager
+import android.view.Display
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
