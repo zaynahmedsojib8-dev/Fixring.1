@@ -102,6 +102,41 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Android Lint
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        run: ./gradlew --no-daemon lintDebug
+
+      - name: Report lint findings
+        if: steps.build.outcome == 'success'
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          reports = glob.glob('app/build/reports/lint-results-debug.xml')
+          if not reports:
+              print('::warning title=Lint::no lint report produced')
+              raise SystemExit(0)
+          root = ET.parse(reports[0]).getroot()
+          errors, warnings = [], []
+          for issue in root.iter('issue'):
+              severity = issue.get('severity')
+              msg = (issue.get('message') or '')[:400]
+              loc = issue.find('location')
+              where = ''
+              if loc is not None:
+                  where = f" [{loc.get('file','').split('/')[-1]}:{loc.get('line','?')}]"
+              entry = f"{issue.get('id')}{where}: {msg}"
+              if severity == 'Error':
+                  errors.append(entry)
+              elif severity == 'Warning':
+                  warnings.append(entry)
+          print(f"::notice title=Lint summary::{len(errors)} error(s), {len(warnings)} warning(s)")
+          for entry in errors[:10]:
+              print(f"::error title=Lint error::{entry.replace('%', '%25')}")
+          for entry in warnings[:10]:
+              print(f"::warning title=Lint warning::{entry.replace('%', '%25')}")
+          PY
+
       - name: Verify APK contents
         if: steps.build.outcome == 'success'
         run: |
@@ -112,7 +147,11 @@ jobs:
               zf = zipfile.ZipFile(path)
               names = zf.namelist()
               dex = sorted(n for n in names if re.match(r'classes\d*\.dex$', n))
-              sig = [n for n in names if n.startswith('META-INF/') and n.endswith(('.RSA', '.DSA', '.EC'))]
+              v1_sig = [n for n in names if n.startswith('META-INF/') and n.endswith(('.RSA', '.DSA', '.EC'))]
+              with open(path, 'rb') as fh:
+                  fh.seek(max(0, os.path.getsize(path) - 262144))
+                  tail = fh.read()
+              signed = bool(v1_sig) or (b'APK Sig Block 42' in tail)
               blob = b''
               for n in dex:
                   blob += zf.read(n)
@@ -125,7 +164,7 @@ jobs:
               }
               summary = ', '.join(f'{k}={v}' for k, v in checks.items())
               print(f"::notice title={os.path.basename(path)}::{size_kib} KiB | dex={len(dex)} | "
-                    f"signed={bool(sig)} | {summary}")
+                    f"signed={signed} | {summary}")
               missing = [k for k, v in checks.items() if not v]
               if missing:
                   print(f"::error title={os.path.basename(path)} missing classes::" + ', '.join(missing))
