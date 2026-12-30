@@ -400,7 +400,7 @@ private fun StatusHeroCard(state: ShizukuUiState, viewModel: ShizukuViewModel) {
                     )
                 }
                 GhostButton(
-                    text = "Wireless debugging",
+                    text = "Developer options",
                     icon = Icons.Rounded.Wifi,
                     onClick = viewModel::openDeveloperOptions,
                 )

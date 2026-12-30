@@ -547,7 +547,24 @@ private fun PerformanceTab(
             )
         }
         if (device == null) {
-            item { LoadingBlock("Reading device telemetry…") }
+            if (state.loading) {
+                item { LoadingBlock("Reading device telemetry…") }
+            } else {
+                item {
+                    EmptyState(
+                        title = "Telemetry unavailable",
+                        message = "Android did not return device statistics on this pass. Re-read to try again.",
+                        icon = Icons.Rounded.Info,
+                        action = {
+                            GhostButton(
+                                text = "Re-read telemetry",
+                                icon = Icons.Rounded.Refresh,
+                                onClick = viewModel::refresh,
+                            )
+                        },
+                    )
+                }
+            }
         } else {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

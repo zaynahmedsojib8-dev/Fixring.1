@@ -102,6 +102,36 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Verify APK contents
+        if: steps.build.outcome == 'success'
+        run: |
+          python3 - <<'PY'
+          import glob, os, re, zipfile
+          for path in sorted(glob.glob('artifacts/*.apk')):
+              size_kib = os.path.getsize(path) // 1024
+              zf = zipfile.ZipFile(path)
+              names = zf.namelist()
+              dex = sorted(n for n in names if re.match(r'classes\d*\.dex$', n))
+              sig = [n for n in names if n.startswith('META-INF/') and n.endswith(('.RSA', '.DSA', '.EC'))]
+              blob = b''
+              for n in dex:
+                  blob += zf.read(n)
+              text = blob.decode('latin-1')
+              checks = {
+                  'ShellUserService': 'ShellUserService' in text,
+                  'RoomImpl': 'AppDatabase_Impl' in text,
+                  'ShizukuProvider': 'ShizukuProvider' in text,
+                  'ComposeRuntime': 'androidx/compose/runtime' in text or 'androidx.compose.runtime' in text,
+              }
+              summary = ', '.join(f'{k}={v}' for k, v in checks.items())
+              print(f"::notice title={os.path.basename(path)}::{size_kib} KiB | dex={len(dex)} | "
+                    f"signed={bool(sig)} | {summary}")
+              missing = [k for k, v in checks.items() if not v]
+              if missing:
+                  print(f"::error title={os.path.basename(path)} missing classes::" + ', '.join(missing))
+                  raise SystemExit(1)
+          PY
+
       - name: Publish APKs to a rolling GitHub Release
         if: steps.build.outcome == 'success' && github.event_name == 'push'
         uses: softprops/action-gh-release@v2
