@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fixring.ffsensipro.core.device.DeviceInfo
 import com.fixring.ffsensipro.data.db.SensitivityProfileEntity
@@ -42,6 +43,7 @@ import com.fixring.ffsensipro.ui.Destination
 import com.fixring.ffsensipro.ui.components.ConfirmDialog
 import com.fixring.ffsensipro.ui.components.EmptyState
 import com.fixring.ffsensipro.ui.components.FFLogo
+import com.fixring.ffsensipro.ui.components.GhostButton
 import com.fixring.ffsensipro.ui.components.GlassCard
 import com.fixring.ffsensipro.ui.components.HintBanner
 import com.fixring.ffsensipro.ui.components.IconActionButton

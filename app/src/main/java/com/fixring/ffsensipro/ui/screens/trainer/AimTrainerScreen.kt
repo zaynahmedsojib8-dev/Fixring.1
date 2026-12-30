@@ -250,17 +250,16 @@ private fun DrillHud(index: Int, total: Int, hits: Int, lastReactionMs: Int) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        HudChip("TARGET", "$index / $total")
-        HudChip("HITS", hits.toString())
-        HudChip("LAST", if (lastReactionMs > 0) "$lastReactionMs ms" else "—")
+        HudChip("TARGET", "$index / $total", Modifier.weight(1f))
+        HudChip("HITS", hits.toString(), Modifier.weight(1f))
+        HudChip("LAST", if (lastReactionMs > 0) "$lastReactionMs ms" else "—", Modifier.weight(1f))
     }
 }
 
 @Composable
-private fun HudChip(label: String, value: String) {
+private fun HudChip(label: String, value: String, modifier: Modifier = Modifier) {
     Column(
-        modifier = Modifier
-            .weight(1f)
+        modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .background(Color.White.copy(alpha = 0.05f))
             .padding(horizontal = 12.dp, vertical = 8.dp),
