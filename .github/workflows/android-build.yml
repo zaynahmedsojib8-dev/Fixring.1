@@ -15,6 +15,8 @@ jobs:
     name: Assemble debug + release APK
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout
@@ -99,6 +101,25 @@ jobs:
           path: artifacts/*.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish APKs to a rolling GitHub Release
+        if: steps.build.outcome == 'success' && github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-latest
+          name: FF SENSI PRO · latest APKs
+          body: |
+            Automatically built from `${{ github.ref_name }}` at ${{ github.sha }}.
+
+            * `app-debug.apk` — debug build (application id suffix `.debug`), ready to sideload
+            * `app-release.apk` — R8-minified release build (signed with the debug key unless a
+              keystore is configured)
+
+            Requires Android 8.0+ and Shizuku for the privileged optimiser features.
+          files: artifacts/*.apk
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload build log
         if: always()

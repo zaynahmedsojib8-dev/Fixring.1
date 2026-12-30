@@ -147,9 +147,19 @@ ffsensi.keyPassword=…
 …or `FFSENSI_KEYSTORE`, `FFSENSI_KEYSTORE_PASSWORD`, `FFSENSI_KEY_ALIAS`, `FFSENSI_KEY_PASSWORD`.
 If no keystore is present the release build **falls back to debug signing** so `assembleRelease` still yields an installable, R8-minified APK.
 
-### CI
+### CI + ready-to-install APKs
 
-`.github/workflows/android-build.yml` runs on every push: unit tests → `assembleDebug` → `assembleRelease`, then uploads both APKs as the `ff-sensi-pro-apks` artifact.
+`.github/workflows/android-build.yml` runs on every push: unit tests → `assembleDebug` → `assembleRelease`, uploads both APKs as the `ff-sensi-pro-apks` artifact **and** refreshes a rolling GitHub Release tagged `apk-latest` that holds the two APKs.
+
+Download the newest build from **Releases → FF SENSI PRO · latest APKs**, then:
+
+```bash
+adb install -r app-debug.apk          # or app-release.apk
+```
+
+> CI builds are unsigned-by-you unless a keystore is configured: the release APK falls back to the
+> debug key, which is perfect for sideloading but not for store distribution. Configure a keystore
+> (see above) before publishing anywhere else.
 
 ---
 
@@ -186,7 +196,9 @@ Only the Shizuku provider entry in `AndroidManifest.xml` (with `android.permissi
 
 ## Verification status
 
-* Compiles and assembles (debug + release) in CI on JDK 17 / SDK 34.
+* **Verified in CI:** `testDebugUnitTest` passes, `assembleDebug` and `assembleRelease` both produce
+  installable APKs (workflow `FF SENSI PRO · build`, artifact `ff-sensi-pro-apks`).
+* Compiles and assembles on JDK 17 / SDK 34, AGP 8.5.2, Kotlin 1.9.24, Compose BOM 2024.06.00.
 * Unit tests cover value clamping, preset ranges, command composition, injection rejection, `wm density` / `wm size` output parsing and registry integrity.
 * The privileged paths (Shizuku handshake, `settings`/`wm` writes, backup & restore) require a **physical device with Shizuku running** — see the checklist below; they cannot be exercised by CI or on an emulator.
 * Automated aiming, game file access, anti-cheat interaction and root are absent from the codebase by construction.
