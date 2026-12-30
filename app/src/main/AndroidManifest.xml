@@ -11,6 +11,13 @@
         <!-- Needed on Android 11+ so we can detect whether Shizuku is installed. -->
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="moe.shizuku.redirect" />
+        <!--
+            Package visibility for the one-tap launcher. This is a <queries> entry, not a
+            permission: we only look up whether Free Fire is installed and ask Android for its
+            normal launcher intent. No game data is read or modified.
+        -->
+        <package android:name="com.dts.freefireth" />
+        <package android:name="com.dts.freefiremax" />
     </queries>
 
     <application

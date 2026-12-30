@@ -3,6 +3,8 @@ package com.fixring.ffsensipro
 import android.app.Application
 import android.content.Context
 import com.fixring.ffsensipro.core.device.DeviceInfoProvider
+import com.fixring.ffsensipro.core.device.FpsReadinessAuditor
+import com.fixring.ffsensipro.core.game.GameLauncher
 import com.fixring.ffsensipro.core.settings.SystemSettingsController
 import com.fixring.ffsensipro.core.shell.ShellExecutor
 import com.fixring.ffsensipro.core.shizuku.ShizukuManager
@@ -37,6 +39,10 @@ class AppContainer(context: Context) {
     val preferences: UserPreferences by lazy { UserPreferences(appContext) }
     val shellExecutor: ShellExecutor by lazy { ShellExecutor() }
     val deviceInfoProvider: DeviceInfoProvider by lazy { DeviceInfoProvider(appContext) }
+    val fpsReadinessAuditor: FpsReadinessAuditor by lazy {
+        FpsReadinessAuditor(appContext, deviceInfoProvider)
+    }
+    val gameLauncher: GameLauncher by lazy { GameLauncher(appContext) }
     val settingsController: SystemSettingsController by lazy {
         SystemSettingsController(shellExecutor, backupRepository, logRepository)
     }

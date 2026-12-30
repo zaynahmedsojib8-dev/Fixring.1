@@ -77,7 +77,8 @@ enum class Destination(
 
     companion object {
         val bottomBar: List<Destination> = listOf(HOME, SENSITIVITY, OPTIMIZER, SHIZUKU, SETTINGS)
-        val LOGS: String = "logs"
+        const val LOGS: String = "logs"
+        const val TRAINER: String = "trainer"
     }
 }
 
@@ -101,6 +102,7 @@ fun FFSensiProApp(container: AppContainer) {
                     HomeScreen(
                         viewModel = viewModel,
                         onNavigate = navController::navigateToTab,
+                        onOpenTrainer = { navController.navigate(Destination.TRAINER) },
                     )
                 }
                 composable(Destination.SENSITIVITY.route) {
@@ -135,6 +137,17 @@ fun FFSensiProApp(container: AppContainer) {
                     SettingsScreen(
                         viewModel = viewModel,
                         onOpenLogs = { navController.navigate(Destination.LOGS) },
+                    )
+                }
+                composable(Destination.TRAINER) {
+                    val viewModel: com.fixring.ffsensipro.ui.screens.trainer.AimTrainerViewModel =
+                        viewModel(
+                            factory = com.fixring.ffsensipro.ui.screens.trainer.AimTrainerViewModel
+                                .factory(container),
+                        )
+                    com.fixring.ffsensipro.ui.screens.trainer.AimTrainerScreen(
+                        viewModel = viewModel,
+                        onBack = { navController.popBackStack() },
                     )
                 }
                 composable(Destination.LOGS) {

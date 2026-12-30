@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
@@ -38,6 +39,7 @@ import com.fixring.ffsensipro.data.db.SensitivityProfileEntity
 import com.fixring.ffsensipro.data.repo.fieldValues
 import com.fixring.ffsensipro.domain.SensitivityField
 import com.fixring.ffsensipro.ui.Destination
+import com.fixring.ffsensipro.ui.components.ConfirmDialog
 import com.fixring.ffsensipro.ui.components.EmptyState
 import com.fixring.ffsensipro.ui.components.FFLogo
 import com.fixring.ffsensipro.ui.components.GlassCard
@@ -45,6 +47,7 @@ import com.fixring.ffsensipro.ui.components.HintBanner
 import com.fixring.ffsensipro.ui.components.IconActionButton
 import com.fixring.ffsensipro.ui.components.InfoRow
 import com.fixring.ffsensipro.ui.components.MetaChip
+import com.fixring.ffsensipro.ui.components.NavRow
 import com.fixring.ffsensipro.ui.components.NeonButton
 import com.fixring.ffsensipro.ui.components.NeonMeter
 import com.fixring.ffsensipro.ui.components.ResultDialog
@@ -62,6 +65,7 @@ import com.fixring.ffsensipro.ui.theme.WarnAmber
 fun HomeScreen(
     viewModel: HomeViewModel,
     onNavigate: (String) -> Unit,
+    onOpenTrainer: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -103,6 +107,17 @@ fun HomeScreen(
                     onGrant = viewModel::requestShizukuPermission,
                     onOpenDashboard = { onNavigate(Destination.SHIZUKU.route) },
                     onRefresh = viewModel::refreshAll,
+                )
+            }
+
+            // ------------------------------------------------------- Match ready
+            item {
+                MatchReadyCard(
+                    state = state,
+                    onMatchReady = viewModel::requestMatchReady,
+                    onLaunch = { viewModel.launchGame() },
+                    onStore = viewModel::openStoreForGame,
+                    onRefresh = viewModel::refreshGames,
                 )
             }
 
@@ -185,6 +200,17 @@ fun HomeScreen(
                 }
             }
 
+            item {
+                GlassCard(contentPadding = PaddingValues(6.dp)) {
+                    NavRow(
+                        icon = Icons.Rounded.Speed,
+                        title = "Aim drill",
+                        subtitle = "Measure your tap precision and reaction time",
+                        onClick = onOpenTrainer,
+                    )
+                }
+            }
+
             // ------------------------------------------------------ Active profile
             item {
                 SectionHeader(
@@ -208,6 +234,21 @@ fun HomeScreen(
                 )
             }
         }
+    }
+
+    state.matchPlan?.let { plan ->
+        ConfirmDialog(
+            title = "Match ready",
+            message = "These reversible commands run through Shizuku, then Free Fire opens. " +
+                "Every command is logged and can be restored from the Optimizer.",
+            confirmLabel = "Apply & open",
+            details = plan.map { step -> step.title to "${step.beforePretty} → ${step.value}" } +
+                listOf(
+                    "Then" to ("Open " + (state.games.firstOrNull()?.label ?: "the game")),
+                ),
+            onConfirm = viewModel::confirmMatchPlan,
+            onDismiss = viewModel::cancelMatchPlan,
+        )
     }
 
     state.result?.let { result ->
@@ -451,6 +492,102 @@ private fun ActiveProfileCard(
                 onClick = onOpenSensitivity,
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+    }
+}
+
+@Composable
+private fun MatchReadyCard(
+    state: HomeUiState,
+    onMatchReady: () -> Unit,
+    onLaunch: () -> Unit,
+    onStore: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    val game = state.games.firstOrNull()
+
+    GlassCard(contentPadding = PaddingValues(16.dp)) {
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "MATCH READY",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextMuted,
+                        letterSpacing = 1.2.sp,
+                    )
+                    Text(
+                        text = game?.label ?: "Free Fire not detected",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                StatusPill(
+                    text = if (game != null) "Detected" else "Missing",
+                    color = if (game != null) SuccessGreen else WarnAmber,
+                )
+            }
+
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = if (game != null) {
+                    "Applies your reversible system tweaks, then opens the game with the normal " +
+                        "launcher intent — no injection, no overlay."
+                } else {
+                    "Install Free Fire, then come back. FF SENSI PRO only opens the game with the " +
+                        "same intent your home screen uses."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary,
+                lineHeight = 16.sp,
+            )
+
+            Spacer(Modifier.height(12.dp))
+            if (game != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    NeonButton(
+                        text = "Match ready",
+                        icon = Icons.Rounded.PlayArrow,
+                        onClick = onMatchReady,
+                        modifier = Modifier.weight(1.3f),
+                        loading = state.matchBusy,
+                        enabled = !state.matchBusy,
+                    )
+                    GhostButton(
+                        text = "Launch only",
+                        onClick = onLaunch,
+                        modifier = Modifier.weight(1f),
+                        enabled = !state.matchBusy,
+                    )
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    NeonButton(
+                        text = "Get Free Fire",
+                        onClick = onStore,
+                        modifier = Modifier.weight(1.3f),
+                    )
+                    GhostButton(
+                        text = "Re-check",
+                        icon = Icons.Rounded.Refresh,
+                        onClick = onRefresh,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            if (state.matchStatus != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = state.matchStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NeonRed,
+                )
+            }
         }
     }
 }

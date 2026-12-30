@@ -6,7 +6,9 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.fixring.ffsensipro.domain.AimDrillResult
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -24,6 +26,15 @@ data class UserSettings(
 )
 
 class UserPreferences(private val context: Context) {
+
+    /** Last [DRILL_HISTORY_LIMIT] aim-drill sessions, newest first. */
+    val drillHistory: Flow<List<AimDrillResult>> = context.preferenceStore.data.map { prefs ->
+        prefs[KEY_DRILLS].orEmpty()
+            .lineSequence()
+            .mapNotNull { AimDrillResult.decode(it) }
+            .sortedByDescending { it.timestamp }
+            .toList()
+    }
 
     val settings: Flow<UserSettings> = context.preferenceStore.data.map { prefs ->
         UserSettings(
@@ -55,11 +66,29 @@ class UserPreferences(private val context: Context) {
         context.preferenceStore.edit { it[KEY_LAST_REFRESH] = timestamp }
     }
 
+    /** Appends a drill session, keeping only the newest [DRILL_HISTORY_LIMIT] entries. */
+    suspend fun appendDrillResult(result: AimDrillResult) {
+        context.preferenceStore.edit { prefs ->
+            val existing = prefs[KEY_DRILLS].orEmpty()
+                .lineSequence()
+                .filter { it.isNotBlank() }
+                .toList()
+            val updated = (listOf(result.encode()) + existing).take(DRILL_HISTORY_LIMIT)
+            prefs[KEY_DRILLS] = updated.joinToString("\n")
+        }
+    }
+
+    suspend fun clearDrillHistory() {
+        context.preferenceStore.edit { it.remove(KEY_DRILLS) }
+    }
+
     private companion object {
         val KEY_CONFIRM = booleanPreferencesKey("confirm_before_apply")
         val KEY_HAPTICS = booleanPreferencesKey("haptics_enabled")
         val KEY_SAFETY = booleanPreferencesKey("safety_acknowledged")
         val KEY_LAST_BACKUP = longPreferencesKey("last_backup_at")
         val KEY_LAST_REFRESH = longPreferencesKey("last_optimizer_refresh_at")
+        val KEY_DRILLS = stringPreferencesKey("aim_drill_history")
+        const val DRILL_HISTORY_LIMIT = 20
     }
 }

@@ -8,11 +8,13 @@ Kotlin · Jetpack Compose · MVVM · Room · DataStore · Coroutines · official
 
 ## What this app is
 
-A native Android utility that does three concrete jobs:
+A native Android utility that does five concrete jobs:
 
 1. **Manages Free Fire sensitivity profiles** — six sliders (General, Red Dot, 2×, 4×, Sniper, Free Look) saved in a local Room database. Create, edit, duplicate, activate, delete, or start from a documented preset.
 2. **Tunes a closed set of reversible Android system settings** — only through the official **Shizuku** API, only with per-change confirmation, always with the previous value saved first.
 3. **Reports the device honestly** — RAM, CPU, density, resolution, refresh modes, battery, Android version, Shizuku connection state, ADB service state.
+4. **Match ready + one-tap launch** — applies your chosen reversible tweaks (each command shown in the confirmation dialog), then opens Free Fire with the normal launcher intent.
+5. **Aim drill** — a tap-precision and reaction-time drill that stores your trend locally, so you can improve with data instead of superstition.
 
 ## What this app deliberately does **not** do
 
@@ -27,6 +29,20 @@ A native Android utility that does three concrete jobs:
 
 ---
 
+## Why there is no aim-lock, no "ban bypass" and no "144 FPS unlock"
+
+These were requested and are **intentionally absent**. They are not missing features — they are
+things that cannot be done honestly:
+
+| Request | Reality |
+| --- | --- |
+| Aim lock / auto headshot | Requires reading the game's screen or memory and moving the crosshair. That is a cheat: it violates the game's terms, anti-cheat detects overlay/injected input, and it ends in a permanent ban. Shipping a "hider" for it would be anti-cheat evasion. |
+| Anti-ban / bypass | Same category. There is no safe, legal version of this. |
+| Fake sensitivity UI "just for show" | The sliders save real, restorable profiles. A screen that pretends to do something it doesn't is a lie to whoever installs the app. |
+| Guaranteed 144 FPS | Impossible. The frame rate is the lower of **(a)** the game's own per-device graphics cap, **(b)** the panel/OEM refresh policy, **(c)** thermal and power throttling. No third-party app can raise (a) or (b). What this app *can* do is make sure the system is not throttling you below your panel's limit — see the FPS readiness audit. |
+
+The app states the real ceiling on screen instead of selling a number the hardware can't reach.
+
 ## Screens
 
 | Tab | Contents |
@@ -37,6 +53,7 @@ A native Android utility that does three concrete jobs:
 | **Shizuku** | Status hero, connection report (installed / running / permission / API / server UID / ADB state), 4-step activation guide, copyable USB ADB command, device compatibility check, troubleshooting |
 | **Settings** | Safety acknowledgement, confirm/haptics preferences, backup vault with per-row restore, execution-log entry point, danger zone (reset all / clear vault / clear log), about + safety model |
 | **Execution log** | Every command with timestamp, exact shell string, before → after values and the result message |
+| **Aim drill** (from Home) | Tap-precision + reaction drill: 24 targets, hit %, avg/best reaction, repeatability (±ms), avg distance from centre, local trend of the last 20 sessions |
 
 Design: deep-black base, deep-red/neon-red accents, glassmorphism cards with hairline gradient borders, animated pulse dots, press-scale buttons, custom bottom navigation with an animated selection pill.
 
@@ -65,9 +82,26 @@ All of these are read first, written only after confirmation, verified by readin
 | Render resolution | `wm size <WxH>` / `wm size reset` | derived from the real panel size (100/90/85/80 %) |
 | Peak refresh rate | `settings system peak_refresh_rate` | chips built from the panel's own reported modes |
 
+### Match ready (Home)
+
+One tap builds a plan from what the device actually supports — the three animation scales down to
+0.5× and a peak-refresh request at the panel maximum — **only when the value would really change**.
+The confirmation dialog lists every exact command with its before → after value; nothing runs
+until you approve. After applying, Free Fire opens with the standard `getLaunchIntentForPackage`
+intent (the same one your home screen uses).
+
 ### Performance (read-only)
 
 RAM (total/available), CPU cores + peak frequency + hardware string, ABI/64-bit, storage, battery %, charging state, battery temperature, density, resolution, logical size in dp, current refresh rate and **all** reported refresh modes, Android version, manufacturer, brand, model.
+
+### FPS readiness audit (Optimizer → Performance)
+
+Checks the panel ceiling vs the current mode, the peak-refresh override, animation work, memory
+pressure, free storage, battery saver, battery level and the platform thermal status — then prints
+one honest sentence about the real ceiling:
+
+> *Your panel tops out at 90 Hz (currently running at 60 Hz). Free Fire decides its own frame cap
+> per device and graphics setting — no app can raise that cap.*
 
 **Graceful unsupported handling:** every control is probed. If the device does not expose the knob, the row renders as *"Unsupported — nothing was executed"* instead of offering a fake button. Probe-only knobs (like `pointer_speed`) simply disappear from the actionable list when absent.
 
@@ -178,7 +212,8 @@ app/src/main/java/com/fixring/ffsensipro/
 │   ├── shizuku/                 # ShizukuManager (binder listeners, permission, probing)
 │   ├── shell/                   # ShellExecutor (mutex, timeout, no silent retries)
 │   ├── settings/                # SettingControl types, registry, SystemSettingsController
-│   └── device/                  # DeviceInfoProvider (RAM/CPU/display/battery)
+│   ├── device/                  # DeviceInfoProvider, FpsReadinessAuditor
+│   └── game/                    # GameLauncher (normal launcher intent only)
 ├── data/
 │   ├── db/                      # Room: profiles, execution log, backup vault
 │   ├── prefs/                   # DataStore preferences
@@ -188,7 +223,7 @@ app/src/main/java/com/fixring/ffsensipro/
     ├── FFSensiProApp.kt         # NavHost + custom bottom bar
     ├── theme/                   # Colours, typography, Material 3 theme
     ├── components/              # Glass cards, neon buttons, indicators, dialogs, logo
-    └── screens/                 # home · sensitivity · optimizer · shizuku · settings · logs
+    └── screens/                 # home · sensitivity · optimizer · shizuku · settings · logs · trainer
 ```
 
 State handling: each screen owns a `ViewModel` exposing a single `StateFlow<UiState>`; Compose collects it with `collectAsStateWithLifecycle()`. Loading, empty, success and error states all have dedicated UI.
@@ -204,7 +239,7 @@ Only the Shizuku provider entry in `AndroidManifest.xml` (with `android.permissi
 * **Verified in CI:** `testDebugUnitTest` passes, `assembleDebug` and `assembleRelease` both produce
   installable APKs (workflow `FF SENSI PRO · build`, artifact `ff-sensi-pro-apks`).
 * Compiles and assembles on JDK 17 / SDK 34, AGP 8.5.2, Kotlin 1.9.24, Compose BOM 2024.06.00.
-* Unit tests cover value clamping, preset ranges, command composition, injection rejection, `wm density` / `wm size` output parsing and registry integrity.
+* Unit tests cover value clamping, preset ranges, command composition, injection rejection, `wm density` / `wm size` output parsing, registry integrity, aim-drill statistics/encoding and every FPS-readiness threshold.
 * The privileged paths (Shizuku handshake, `settings`/`wm` writes, backup & restore) require a **physical device with Shizuku running** — see the checklist below; they cannot be exercised by CI or on an emulator.
 * Automated aiming, game file access, anti-cheat interaction and root are absent from the codebase by construction.
 
@@ -214,14 +249,18 @@ Only the Shizuku provider entry in `AndroidManifest.xml` (with `android.permissi
 2. Install + start Shizuku, tap **Grant permission**, approve in the Shizuku dialog → status flips to **SHELL ACCESS ACTIVE** with the correct server UID (2000).
 3. Revoke permission in Shizuku → the app reports *Permission denied* and disables every write path.
 4. Stop Shizuku → binder-dead event flips the UI to *Service offline*; restart it → the app reconnects without a restart.
-5. Optimizer → change *Long-press timeout*, confirm before/after values, verify with
+5. Home → **Match ready** → confirm the listed commands → Free Fire should open; check the log
+   shows each command with its previous value.
+6. Optimizer → Performance → **Run readiness check** → the report should name your panel ceiling.
+7. Home → **Aim drill** → finish one 24-target session → result + trend row appears.
+8. Optimizer → change *Long-press timeout*, confirm before/after values, verify with
    `adb shell settings get secure long_press_timeout`.
-6. **Restore** → the original value returns; the vault row disappears.
-7. Change density and/or resolution, then **Reset all** → panel returns to stock size/density.
-8. Open the execution log → every command above is present with its previous value.
+9. **Restore** → the original value returns; the vault row disappears.
+10. Change density and/or resolution, then **Reset all** → panel returns to stock size/density.
+11. Open the execution log → every command above is present with its previous value.
 
 ---
 
 ## Disclaimer
 
-FF SENSI PRO is an independent utility. It is not affiliated with, endorsed by, or sponsored by Garena or Free Fire. Sensitivity presets are starting suggestions you tune yourself; no outcome is promised. You are responsible for the system changes you confirm — every one of them is reversible from inside the app.
+FF SENSI PRO is an independent utility. It is not affiliated with, endorsed by, or sponsored by Garena or Free Fire. It contains no aim assist, no automation, no anti-cheat interaction and no game-file access — by design, not by omission. Sensitivity presets are starting suggestions you tune yourself; no outcome is promised. You are responsible for the system changes you confirm — every one of them is reversible from inside the app.

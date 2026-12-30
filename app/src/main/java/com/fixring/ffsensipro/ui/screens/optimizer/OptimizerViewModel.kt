@@ -12,6 +12,7 @@ import com.fixring.ffsensipro.core.settings.ControlReading
 import com.fixring.ffsensipro.core.settings.OperationResult
 import com.fixring.ffsensipro.core.settings.SettingControl
 import com.fixring.ffsensipro.core.settings.SettingRegistry
+import com.fixring.ffsensipro.domain.FpsReadiness
 import com.fixring.ffsensipro.core.shizuku.ShizukuSnapshot
 import com.fixring.ffsensipro.data.db.SettingBackupEntity
 import com.fixring.ffsensipro.data.prefs.UserSettings
@@ -50,6 +51,8 @@ data class OptimizerUiState(
     val message: String? = null,
     val error: String? = null,
     val lastReadingAt: Long = 0L,
+    val readiness: FpsReadiness? = null,
+    val readinessBusy: Boolean = false,
 )
 
 class OptimizerViewModel(private val container: AppContainer) : ViewModel() {
@@ -279,6 +282,24 @@ class OptimizerViewModel(private val container: AppContainer) : ViewModel() {
                     }
                 }
                 else -> _uiState.update { it.copy(bulkBusy = false) }
+            }
+        }
+    }
+
+    /** Runs the honest FPS readiness audit against real platform data. */
+    fun runReadinessCheck() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(readinessBusy = true) }
+            val readings = _uiState.value.readings
+            val report = withContext(Dispatchers.Default) {
+                runCatching { container.fpsReadinessAuditor.audit(readings) }.getOrNull()
+            }
+            _uiState.update {
+                it.copy(
+                    readinessBusy = false,
+                    readiness = report,
+                    message = if (report == null) "Could not read device telemetry." else it.message,
+                )
             }
         }
     }

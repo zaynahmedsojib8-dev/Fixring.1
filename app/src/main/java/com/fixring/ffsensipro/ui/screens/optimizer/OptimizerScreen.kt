@@ -59,6 +59,9 @@ import com.fixring.ffsensipro.core.settings.RiskLevel
 import com.fixring.ffsensipro.core.settings.SettingControl
 import com.fixring.ffsensipro.core.settings.SettingRegistry
 import com.fixring.ffsensipro.data.db.SettingBackupEntity
+import com.fixring.ffsensipro.domain.CheckStatus
+import com.fixring.ffsensipro.domain.FpsReadiness
+import com.fixring.ffsensipro.domain.ReadinessCheck
 import com.fixring.ffsensipro.ui.ScreenFrame
 import com.fixring.ffsensipro.ui.components.ConfirmDialog
 import com.fixring.ffsensipro.ui.components.EmptyState
@@ -546,6 +549,9 @@ private fun PerformanceTab(
                 icon = Icons.Rounded.Info,
             )
         }
+        item {
+            ReadinessCard(state = state, onRun = viewModel::runReadinessCheck)
+        }
         if (device == null) {
             if (state.loading) {
                 item { LoadingBlock("Reading device telemetry…") }
@@ -789,5 +795,105 @@ private fun suggestionsFor(control: SettingControl, device: DeviceInfo?): List<S
             (modes + listOf("60", "90", "120")).distinct()
         }
         else -> control.suggestedValues
+    }
+}
+
+/**
+ * Honest frame-rate audit. It states the real ceiling (the lower of the panel and the game's
+ * own cap) instead of promising a number the hardware cannot deliver.
+ */
+@Composable
+private fun ReadinessCard(state: OptimizerUiState, onRun: () -> Unit) {
+    val report = state.readiness
+    GlassCard(glow = report != null && report.warningCount == 0) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "FPS READINESS",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextMuted,
+                        letterSpacing = 1.2.sp,
+                    )
+                    Text(
+                        text = if (report == null) {
+                            "Not checked yet"
+                        } else {
+                            "Panel ${report.panelMaxHz} Hz · now ${report.currentHz} Hz"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                if (report != null) {
+                    StatusPill(
+                        text = if (report.warningCount == 0) "Ready" else "${report.warningCount} check(s)",
+                        color = if (report.warningCount == 0) SuccessGreen else WarnAmber,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = report?.summary
+                    ?: "Checks the panel ceiling, thermal state, memory, storage, battery saver and " +
+                    "refresh configuration, then tells you what is actually limiting you.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary,
+                lineHeight = 17.sp,
+            )
+
+            if (report != null) {
+                Spacer(Modifier.height(10.dp))
+                report.checks.forEach { check -> ReadinessCheckRow(check) }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            GhostButton(
+                text = if (report == null) "Run readiness check" else "Re-run check",
+                icon = Icons.Rounded.Refresh,
+                onClick = onRun,
+                modifier = Modifier.fillMaxWidth(),
+                loading = state.readinessBusy,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReadinessCheckRow(check: ReadinessCheck) {
+    val color = when (check.status) {
+        CheckStatus.GOOD -> SuccessGreen
+        CheckStatus.INFO -> TextSecondary
+        CheckStatus.WARN -> WarnAmber
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(
+            Modifier
+                .padding(top = 6.dp)
+                .size(7.dp)
+                .clip(RoundedCornerShape(50))
+                .background(color),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(
+                text = check.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = TextPrimary,
+            )
+            Text(
+                text = check.detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted,
+                lineHeight = 16.sp,
+            )
+        }
     }
 }

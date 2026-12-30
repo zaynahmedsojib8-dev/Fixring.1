@@ -7,7 +7,10 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fixring.ffsensipro.AppContainer
 import com.fixring.ffsensipro.core.device.DeviceInfo
+import com.fixring.ffsensipro.core.game.GameTarget
+import com.fixring.ffsensipro.core.game.LaunchOutcome
 import com.fixring.ffsensipro.core.settings.OperationResult
+import com.fixring.ffsensipro.core.settings.SettingControl
 import com.fixring.ffsensipro.core.settings.SettingRegistry
 import com.fixring.ffsensipro.core.shizuku.ShizukuEvent
 import com.fixring.ffsensipro.core.shizuku.ShizukuSnapshot
@@ -32,6 +35,22 @@ data class HomeUiState(
     val busyLabel: String? = null,
     val result: OperationResult? = null,
     val message: String? = null,
+    val games: List<GameTarget> = emptyList(),
+    val matchPlan: List<MatchReadyStep>? = null,
+    val matchBusy: Boolean = false,
+    val matchStatus: String? = null,
+)
+
+/**
+ * One reversible command that "Match ready" will run before opening the game.
+ * The user sees every command in the confirmation dialog before anything executes.
+ */
+data class MatchReadyStep(
+    val controlId: String,
+    val title: String,
+    val value: String,
+    val command: String,
+    val beforePretty: String,
 )
 
 class HomeViewModel(private val container: AppContainer) : ViewModel() {
@@ -43,6 +62,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         observeState()
         viewModelScope.launch { runCatching { container.profileRepository.ensureSeeded() } }
         refreshDeviceInfo()
+        refreshGames()
 
         viewModelScope.launch {
             container.shizukuManager.events.collect { event ->
@@ -134,6 +154,151 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                     result = result.results.firstOrNull { !it.success },
                 )
             }
+        }
+    }
+
+    // ------------------------------------------------------------- Game launch
+
+    fun refreshGames() {
+        viewModelScope.launch(Dispatchers.Default) {
+            val games = runCatching { container.gameLauncher.installedTargets() }
+                .getOrDefault(emptyList())
+            _uiState.update { it.copy(games = games) }
+        }
+    }
+
+    fun openStoreForGame() {
+        val target = container.gameLauncher.installedTargets().firstOrNull()
+            ?: com.fixring.ffsensipro.core.game.GameLauncher.KNOWN_GAMES.first()
+        container.gameLauncher.openStoreListing(target)
+        _uiState.update { it.copy(message = "Opening the Play Store listing for ${target.label}.") }
+    }
+
+    /**
+     * Builds the "match ready" plan: reduce animation work and request the panel's peak
+     * refresh rate — only for controls this device actually supports, and only when the value
+     * would really change. Nothing runs until the user confirms the exact commands.
+     */
+    fun requestMatchReady() {
+        if (_uiState.value.matchBusy) return
+        val game = _uiState.value.games.firstOrNull()
+        if (game == null) {
+            _uiState.update { it.copy(message = "Free Fire is not installed on this device.") }
+            return
+        }
+        if (!_uiState.value.shizuku.ready) {
+            launchGame(game.packageName)
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(matchBusy = true, matchStatus = "Reading current values…") }
+            val device = _uiState.value.deviceInfo
+                ?: runCatching { container.deviceInfoProvider.snapshot() }.getOrNull()
+            val plan = runCatching { buildMatchReadyPlan(device) }.getOrDefault(emptyList())
+            _uiState.update {
+                it.copy(matchBusy = false, matchStatus = null, matchPlan = plan.takeIf { p -> p.isNotEmpty() })
+            }
+            if (plan.isEmpty()) {
+                _uiState.update {
+                    it.copy(message = "Nothing to tune — your system is already set up. Opening the game.")
+                }
+                launchGame(game.packageName)
+            }
+        }
+    }
+
+    private suspend fun buildMatchReadyPlan(device: DeviceInfo?): List<MatchReadyStep> {
+        val steps = mutableListOf<MatchReadyStep>()
+
+        val animationControls = listOf(
+            "touch.window_animation_scale",
+            "touch.transition_animation_scale",
+            "touch.animator_duration_scale",
+        ).mapNotNull { SettingRegistry.byId(it) }
+
+        animationControls.forEach { control ->
+            val reading = container.settingsController.read(control)
+            if (reading.error != null || !reading.supported) return@forEach
+            val current = reading.raw?.toFloatOrNull()
+            if (current == null || current > 0.5f) {
+                steps += MatchReadyStep(
+                    controlId = control.id,
+                    title = control.title,
+                    value = "0.5",
+                    command = control.applyCommand("0.5"),
+                    beforePretty = reading.pretty,
+                )
+            }
+        }
+
+        val peakControl: SettingControl? = SettingRegistry.byId("display.peak_refresh_rate")
+        val panelMax = device?.supportedRefreshRates?.maxOrNull()
+        if (peakControl != null && panelMax != null && panelMax > 0) {
+            val reading = container.settingsController.read(peakControl)
+            val current = reading.raw?.toFloatOrNull() ?: device.refreshRateHz
+            if (reading.error == null && reading.supported && current < panelMax - 1f) {
+                val value = panelMax.toInt().toString()
+                steps += MatchReadyStep(
+                    controlId = peakControl.id,
+                    title = peakControl.title,
+                    value = value,
+                    command = peakControl.applyCommand(value),
+                    beforePretty = reading.pretty,
+                )
+            }
+        }
+
+        return steps
+    }
+
+    fun confirmMatchPlan() {
+        val plan = _uiState.value.matchPlan ?: return
+        val game = _uiState.value.games.firstOrNull()
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(matchPlan = null, matchBusy = true, matchStatus = "Applying 0/${plan.size}…")
+            }
+            var applied = 0
+            for ((position, step) in plan.withIndex()) {
+                val control = SettingRegistry.byId(step.controlId) ?: continue
+                _uiState.update {
+                    it.copy(matchStatus = "Applying ${position + 1}/${plan.size}: ${step.title}…")
+                }
+                val result = container.settingsController.apply(
+                    control = control,
+                    value = step.value,
+                    reason = "Match ready",
+                )
+                if (result.success) applied += 1
+            }
+            _uiState.update {
+                it.copy(
+                    matchBusy = false,
+                    matchStatus = null,
+                    message = "$applied of ${plan.size} tweak(s) applied and logged.",
+                )
+            }
+            refreshDeviceInfo()
+            if (game != null) launchGame(game.packageName)
+        }
+    }
+
+    fun cancelMatchPlan() = _uiState.update { it.copy(matchPlan = null) }
+
+    fun launchGame(packageName: String? = null) {
+        val target = packageName ?: _uiState.value.games.firstOrNull()?.packageName
+        if (target == null) {
+            _uiState.update { it.copy(message = "Free Fire is not installed on this device.") }
+            return
+        }
+        when (val outcome = container.gameLauncher.launch(target)) {
+            is LaunchOutcome.Launched ->
+                _uiState.update { it.copy(message = "Opening ${outcome.label}…") }
+            is LaunchOutcome.NotInstalled ->
+                _uiState.update { it.copy(message = "${outcome.label} is not installed.") }
+            is LaunchOutcome.Failed ->
+                _uiState.update { it.copy(message = outcome.message) }
         }
     }
 
