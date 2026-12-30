@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+        FF SENSI PRO requests no network, storage, location or root related permissions.
+        The only privileged operations happen through the official Shizuku API, and only
+        after the user explicitly grants Shizuku permission to this app.
+    -->
+
+    <queries>
+        <!-- Needed on Android 11+ so we can detect whether Shizuku is installed. -->
+        <package android:name="moe.shizuku.privileged.api" />
+        <package android:name="moe.shizuku.redirect" />
+        <!--
+            Package visibility for the one-tap launcher. This is a <queries> entry, not a
+            permission: we only look up whether Free Fire is installed and ask Android for its
+            normal launcher intent. No game data is read or modified.
+        -->
+        <package android:name="com.dts.freefireth" />
+        <package android:name="com.dts.freefiremax" />
+    </queries>
+
+    <application
+        android:name=".FFSensiApplication"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.FFSensiPro">
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density"
+            android:exported="true"
+            android:theme="@style/Theme.FFSensiPro"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Official Shizuku API provider. Required for the Shizuku handshake. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+    </application>
+
+</manifest>

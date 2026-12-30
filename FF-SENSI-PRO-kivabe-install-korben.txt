@@ -1,0 +1,50 @@
+FF SENSI PRO — ইনস্টল ও ব্যবহার গাইড (বাংলা)
+================================================
+
+ফাইল: app-release.apk  (version 1.0.0, Android 8.0+)
+
+১) ইনস্টল
+---------
+১. এই APK ফাইলটি ফোনে ডাউনলোড করুন।
+২. ফাইল ম্যানেজার দিয়ে APK-তে ট্যাপ করুন।
+৩. "Unknown sources / অজানা উৎস থেকে ইনস্টল" অনুমতি দিন (শুধু একবার)।
+৪. Install → Open.
+
+২) Shizuku চালু করা (সিস্টেম সেটিং বদলানোর জন্য দরকার)
+--------------------------------------------------------
+FF SENSI PRO কখনোই Root চায় না। সিস্টেম সেটিং বদলাতে Android-এর অফিসিয়াল
+Shizuku সার্ভিস ব্যবহার করা হয়।
+
+১. Play Store থেকে Shizuku ইনস্টল করুন।
+২. Shizuku অ্যাপ খুলুন → "Start via Wireless debugging" বেছে নিন
+   (Android 11+) অথবা USB দিয়ে একবার "adb shell sh /sdcard/Android/data/
+   moe.shizuku.privileged.api/start.sh" চালান।
+৩. Shizuku চালু হলে FF SENSI PRO খুলুন → Shizuku ট্যাব → "Grant permission".
+৪. FF SENSI PRO-র Shizuku ট্যাবে সব সবুজ দেখালে সেটিংস বদলানো যাবে।
+
+৩) কী কী কাজ করে (আসল, ভুয়া নয়)
+----------------------------------
+* Touch: animation scale, long-press timeout, pointer speed,
+  touch exploration — প্রতিটি কমান্ড চালানোর আগে দেখানো হয় ও ব্যাকআপ নেওয়া হয়।
+* Display: density (DPI), resolution, peak refresh rate.
+* "Saved setup": একবার Apply করলে সেই মান ফোনে সেভ থাকে; রিবুট বা Shizuku
+  রিকানেক্টের পর "Re-apply my saved setup" এক ট্যাপে ফিরিয়ে আনে।
+* FPS readiness check + লাইভ refresh rate মাপা।
+* Sensitivity profile: ৬টি স্লাইডারের প্রোফাইল, "Settings text" দিয়ে কপি করে
+  গেমে বসানো যায়, Share করা যায়।
+
+৪) FPS সম্পর্কে সত্যি কথা
+-------------------------
+Free Fire-এর ফ্রেম ক্যাপ গেম নিজেই ঠিক করে (গ্রাফিক্স সেটিং + ফোনের প্যানেল
++ তাপমাত্রা)। কোনো অ্যাপ 144 FPS জোর করে দিতে পারে না — যে অ্যাপ বলে, সেটি
+মিথ্যা বলছে বা অ্যাকাউন্ট ঝুঁকিতে ফেলছে। FF SENSI PRO শুধু প্যানেলের সর্বোচ্চ
+refresh rate চাওয়া, थার্মাল/ব্যাটারি সেভার থামানো আর আসল কারণ দেখানো করে।
+
+৫) সমস্যা হলে
+-------------
+* "Unsupported" লেখা মানে এই ফোনে ওই সেটিং নেই — কিছুই চালানো হয়নি।
+* Settings → "Reset every optimisation to stock" সব কিছু আগের অবস্থায় ফেরায়।
+* Settings → "Restore all" ব্যাকআপ ভল্ট থেকে মান ফিরিয়ে দেয়।
+
+নিরাপত্তা: Root নেই, গেম ফাইল পরিবর্তন নেই, টাচ ইনজেকশন নেই, অ্যান্টি-চিট
+বাইপাস নেই, কোনো পারমিশন চাওয়া হয় না।
