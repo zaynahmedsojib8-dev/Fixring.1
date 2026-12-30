@@ -151,7 +151,12 @@ If no keystore is present the release build **falls back to debug signing** so `
 
 `.github/workflows/android-build.yml` runs on every push: unit tests → `assembleDebug` → `assembleRelease`, uploads both APKs as the `ff-sensi-pro-apks` artifact **and** refreshes a rolling GitHub Release tagged `apk-latest` that holds the two APKs.
 
-Download the newest build from **Releases → FF SENSI PRO · latest APKs**, then:
+Download the newest build from **[Releases → FF SENSI PRO · latest APKs](https://github.com/zaynahmedsojib8-dev/Fixring.1/releases/tag/apk-latest)**:
+
+* [`app-debug.apk`](https://github.com/zaynahmedsojib8-dev/Fixring.1/releases/download/apk-latest/app-debug.apk) — debug build, package `com.fixring.ffsensipro.debug`
+* [`app-release.apk`](https://github.com/zaynahmedsojib8-dev/Fixring.1/releases/download/apk-latest/app-release.apk) — R8-minified release build, package `com.fixring.ffsensipro`
+
+then:
 
 ```bash
 adb install -r app-debug.apk          # or app-release.apk
