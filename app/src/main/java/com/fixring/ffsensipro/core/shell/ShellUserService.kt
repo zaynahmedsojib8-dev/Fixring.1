@@ -59,7 +59,7 @@ class ShellUserService : IRemoteShell.Stub() {
                 .put("stdout", stdoutBuffer.toString())
                 .put("stderr", stderrBuffer.toString())
                 .put("timedOut", !finished)
-                .compact()
+                .toString()
         } catch (throwable: Throwable) {
             JSONObject()
                 .put("code", -1)
@@ -67,7 +67,7 @@ class ShellUserService : IRemoteShell.Stub() {
                 .put("stderr", "")
                 .put("timedOut", false)
                 .put("error", throwable.message ?: throwable.javaClass.simpleName)
-                .compact()
+                .toString()
         }
     }
 
