@@ -201,6 +201,9 @@ class SensitivityViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /** Shows a one-off snackbar (used by copy / share actions in the screen). */
+    fun notify(message: String) = _uiState.update { it.copy(message = message) }
+
     fun consumeMessage() = _uiState.update { it.copy(message = null) }
 
     companion object {

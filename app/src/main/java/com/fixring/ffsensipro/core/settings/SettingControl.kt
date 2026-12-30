@@ -47,6 +47,16 @@ sealed interface SettingControl {
     /** Whether this device actually exposes the underlying knob. */
     fun isSupported(raw: String?): Boolean
 
+    /**
+     * Compares a value read back from the device with the value we asked for.
+     *
+     * Android stores numbers as floats, so `settings put system peak_refresh_rate 120` reads
+     * back as `120.0`. A plain string comparison reported a false "the device ignored the
+     * write" warning on almost every phone, so numeric controls compare numerically.
+     */
+    fun valuesMatch(actual: String?, expected: String): Boolean =
+        actual?.trim() == expected.trim()
+
     /** Values the UI can offer as quick chips. */
     val suggestedValues: List<String>
 }

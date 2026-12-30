@@ -174,9 +174,20 @@ private fun NavHostController.navigateToTab(route: String) {
     }
 }
 
+/**
+ * Sub-screens belong to a tab: the trainer is opened from Home and the log from the Optimizer,
+ * so the bar keeps that tab highlighted instead of showing nothing selected.
+ */
+private fun tabRouteFor(currentRoute: String?): String? = when (currentRoute) {
+    Destination.TRAINER -> Destination.HOME.route
+    Destination.LOGS -> Destination.OPTIMIZER.route
+    else -> currentRoute
+}
+
 @Composable
 private fun FFBottomBar(currentRoute: String?, onSelect: (String) -> Unit) {
     val haptics = LocalHapticFeedback.current
+    val activeTabRoute = tabRouteFor(currentRoute)
     Column {
         Box(
             Modifier
@@ -198,7 +209,7 @@ private fun FFBottomBar(currentRoute: String?, onSelect: (String) -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Destination.bottomBar.forEach { destination ->
-                val selected = currentRoute == destination.route
+                val selected = activeTabRoute == destination.route
                 val iconTint by animateColorAsState(
                     targetValue = if (selected) NeonRed else TextMuted,
                     label = "nav-tint",

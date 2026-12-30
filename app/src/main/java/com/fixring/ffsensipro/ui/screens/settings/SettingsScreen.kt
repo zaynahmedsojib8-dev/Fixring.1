@@ -233,6 +233,14 @@ fun SettingsScreen(
                             )
                             Spacer(Modifier.height(8.dp))
                             GhostButton(
+                                text = "Forget saved setup (${state.savedValueCount})",
+                                onClick = { viewModel.request(SettingsAction.ClearSavedValues) },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = state.busy.not() && state.savedValueCount > 0,
+                                tint = NeonRed,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            GhostButton(
                                 text = "Clear execution log",
                                 onClick = { viewModel.request(SettingsAction.ClearLogs) },
                                 modifier = Modifier.fillMaxWidth(),

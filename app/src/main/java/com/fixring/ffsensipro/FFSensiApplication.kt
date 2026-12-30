@@ -44,7 +44,7 @@ class AppContainer(context: Context) {
     }
     val gameLauncher: GameLauncher by lazy { GameLauncher(appContext) }
     val settingsController: SystemSettingsController by lazy {
-        SystemSettingsController(shellExecutor, backupRepository, logRepository)
+        SystemSettingsController(shellExecutor, backupRepository, logRepository, prefs)
     }
     val shizukuManager: ShizukuManager by lazy { ShizukuManager(appContext) }
 }

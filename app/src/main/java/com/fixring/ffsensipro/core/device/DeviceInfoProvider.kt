@@ -45,6 +45,29 @@ data class DeviceInfo(
             (((ramTotalBytes - ramAvailableBytes) * 100.0) / ramTotalBytes).roundToInt()
         }
 
+    /**
+     * The name to show for *this* phone.
+     *
+     * `Build.MODEL` already contains the marketing name on most OEMs ("Redmi Note 10",
+     * "SM-A125F", "Pixel 6a"). The manufacturer is prepended only when it is not already part
+     * of the model, so we never print "Samsung Samsung Galaxy…" or "Xiaomi Xiaomi …".
+     */
+    val displayName: String
+        get() {
+            val maker = manufacturer.trim().let { raw ->
+                raw.replaceFirstChar { char -> char.uppercase() }
+            }
+            val modelName = model.trim()
+            return when {
+                modelName.isEmpty() && maker.isEmpty() -> "This Android phone"
+                modelName.isEmpty() -> maker
+                maker.isEmpty() -> modelName
+                modelName.startsWith(maker, ignoreCase = true) -> modelName
+                modelName.startsWith(manufacturer.trim(), ignoreCase = true) -> modelName
+                else -> "$maker $modelName"
+            }
+        }
+
     val resolutionLabel: String get() = "${screenWidthPx} × ${screenHeightPx}"
     val widthDp: Int get() = (screenWidthPx / densityScale).roundToInt()
     val heightDp: Int get() = (screenHeightPx / densityScale).roundToInt()

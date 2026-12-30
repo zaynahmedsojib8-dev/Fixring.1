@@ -1,5 +1,6 @@
 package com.fixring.ffsensipro.ui.screens.sensitivity
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -50,15 +52,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fixring.ffsensipro.data.db.SensitivityProfileEntity
 import com.fixring.ffsensipro.data.repo.fieldValues
+import com.fixring.ffsensipro.data.repo.toValues
 import com.fixring.ffsensipro.domain.SENSITIVITY_MAX
 import com.fixring.ffsensipro.domain.SENSITIVITY_MIN
 import com.fixring.ffsensipro.domain.SensitivityField
+import com.fixring.ffsensipro.domain.SensitivityText
 import com.fixring.ffsensipro.domain.StarterPreset
 import com.fixring.ffsensipro.domain.StarterPresets
 import com.fixring.ffsensipro.ui.ScreenFrame
@@ -83,6 +89,26 @@ import com.fixring.ffsensipro.ui.theme.TextSecondary
 fun SensitivityScreen(viewModel: SensitivityViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+
+    fun copyProfileText(entity: SensitivityProfileEntity) {
+        val text = SensitivityText.exportText(entity.name, entity.toValues())
+        clipboard.setText(androidx.compose.ui.text.AnnotatedString(text))
+        viewModel.notify("Copied ${entity.name} — type the six values in Free Fire.")
+    }
+
+    fun shareProfileText(entity: SensitivityProfileEntity) {
+        val body = SensitivityText.shareText(entity.name, entity.toValues())
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "FF SENSI PRO · ${entity.name}")
+            putExtra(Intent.EXTRA_TEXT, body)
+        }
+        runCatching {
+            context.startActivity(Intent.createChooser(intent, "Share sensitivity profile"))
+        }
+    }
 
     LaunchedEffect(state.message) {
         val message = state.message
@@ -116,6 +142,44 @@ fun SensitivityScreen(viewModel: SensitivityViewModel) {
                         color = NeonRed,
                         icon = Icons.Rounded.Info,
                     )
+                }
+
+                item {
+                    GlassCard(contentPadding = PaddingValues(16.dp)) {
+                        Column {
+                            SectionHeader(
+                                title = "How these reach the game",
+                                subtitle = "Free Fire has no API for this app — you type them once",
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            SensitivityText.inGameSteps.forEachIndexed { index, step ->
+                                Row(
+                                    modifier = Modifier.padding(vertical = 3.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    Text(
+                                        text = "${index + 1}.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = NeonRed,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.width(18.dp),
+                                    )
+                                    Text(
+                                        text = step,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary,
+                                        lineHeight = 16.sp,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = "Tap \"Settings text\" on any profile to copy its six numbers.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextMuted,
+                            )
+                        }
+                    }
                 }
 
                 item {
@@ -166,6 +230,8 @@ fun SensitivityScreen(viewModel: SensitivityViewModel) {
                             onActivate = { viewModel.activate(profile) },
                             onEdit = { viewModel.editProfile(profile) },
                             onDuplicate = { viewModel.duplicate(profile) },
+                            onCopyText = { copyProfileText(profile) },
+                            onShare = { shareProfileText(profile) },
                             onDelete = { viewModel.requestDelete(profile) },
                         )
                     }
@@ -263,6 +329,8 @@ private fun ProfileCard(
     onActivate: () -> Unit,
     onEdit: () -> Unit,
     onDuplicate: () -> Unit,
+    onCopyText: () -> Unit,
+    onShare: () -> Unit,
     onDelete: () -> Unit,
 ) {
     GlassCard(glow = profile.isActive) {
@@ -340,12 +408,19 @@ private fun ProfileCard(
             }
 
             Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 if (!profile.isActive) {
                     GhostButton(text = "Set active", onClick = onActivate, tint = SuccessGreen)
                 }
                 GhostButton(text = "Edit", icon = Icons.Rounded.Edit, onClick = onEdit)
-                GhostButton(text = "Copy", icon = Icons.Rounded.ContentCopy, onClick = onDuplicate)
+                GhostButton(text = "Settings text", icon = Icons.Rounded.ContentCopy, onClick = onCopyText)
+                GhostButton(text = "Share", icon = Icons.Rounded.Share, onClick = onShare)
+                GhostButton(text = "Duplicate", onClick = onDuplicate)
                 GhostButton(
                     text = "Delete",
                     icon = Icons.Rounded.Delete,
@@ -526,7 +601,6 @@ private fun SliderRow(
                     text = field.description,
                     style = MaterialTheme.typography.bodySmall,
                     color = TextMuted,
-                    maxLines = 1,
                 )
             }
             Box(
@@ -543,6 +617,14 @@ private fun SliderRow(
                 )
             }
         }
+        Text(
+            text = field.tuningHint,
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary,
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+            modifier = Modifier.padding(bottom = 2.dp),
+        )
         Slider(
             value = value.toFloat(),
             onValueChange = { onValueChange(it.toInt()) },

@@ -53,6 +53,21 @@ class SystemSettingControl(
 
     override fun isSupported(raw: String?): Boolean = raw != null || supportedWhenUnset
 
+    override fun valuesMatch(actual: String?, expected: String): Boolean {
+        if (actual == null) return false
+        return when (valueType) {
+            ValueType.TOGGLE -> super.valuesMatch(actual, expected) ||
+                (actual.trim() == "1" && expected.trim() == "true") ||
+                (actual.trim() == "0" && expected.trim() == "false")
+            ValueType.INTEGER, ValueType.DECIMAL -> {
+                val a = actual.trim().toFloatOrNull()
+                val b = expected.trim().toFloatOrNull()
+                if (a != null && b != null) kotlin.math.abs(a - b) < 0.001f
+                else super.valuesMatch(actual, expected)
+            }
+        }
+    }
+
     override fun isValidValue(value: String): Boolean {
         val candidate = value.trim()
         if (candidate.isEmpty()) return false
@@ -102,6 +117,12 @@ class DensityControl : SettingControl {
 
     override fun isSupported(raw: String?): Boolean = true
 
+    override fun valuesMatch(actual: String?, expected: String): Boolean {
+        val a = actual?.trim()?.toIntOrNull()
+        val b = expected.trim().toIntOrNull()
+        return a != null && a == b
+    }
+
     override fun isValidValue(value: String): Boolean {
         val parsed = value.trim().toIntOrNull() ?: return false
         return parsed in 200..1200
@@ -146,6 +167,9 @@ class ResolutionControl : SettingControl {
         if (raw == null) "Stock resolution" else "$raw (override)"
 
     override fun isSupported(raw: String?): Boolean = true
+
+    override fun valuesMatch(actual: String?, expected: String): Boolean =
+        actual?.trim().equals(expected.trim(), ignoreCase = true)
 
     override fun isValidValue(value: String): Boolean {
         if (!SIZE_REGEX.matches(value.trim())) return false

@@ -33,6 +33,9 @@ sealed interface PendingAction {
     data object RestoreAll : PendingAction
     data object BackupAll : PendingAction
     data object ResetAll : PendingAction
+
+    /** Re-applies every remembered value in one pass, skipping anything already matching. */
+    data object ReapplySaved : PendingAction
 }
 
 data class OptimizerUiState(
@@ -53,7 +56,9 @@ data class OptimizerUiState(
     val lastReadingAt: Long = 0L,
     val readiness: FpsReadiness? = null,
     val readinessBusy: Boolean = false,
-)
+    /** Value the user last applied for each control (DataStore backed, survives restarts). */
+    val savedValues: Map<String, String> = emptyMap(),
+) {
 
 class OptimizerViewModel(private val container: AppContainer) : ViewModel() {
 
@@ -70,6 +75,11 @@ class OptimizerViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             container.backupRepository.observeAll().collect { rows ->
                 _uiState.update { it.copy(backups = rows.associateBy { row -> row.controlId }) }
+            }
+        }
+        viewModelScope.launch {
+            container.preferences.appliedValues.collect { saved ->
+                _uiState.update { it.copy(savedValues = saved) }
             }
         }
         viewModelScope.launch {
@@ -133,8 +143,17 @@ class OptimizerViewModel(private val container: AppContainer) : ViewModel() {
     fun effectiveValue(control: SettingControl): String {
         val state = _uiState.value
         return state.drafts[control.id]
+            ?: state.savedValues[control.id]
             ?: state.readings[control.id]?.raw
             ?: control.proposedValue.ifBlank { control.suggestedValues.firstOrNull().orEmpty() }
+    }
+
+    /** True when the device is currently at the value the user saved for this control. */
+    fun savedValueIsActive(control: SettingControl): Boolean {
+        val state = _uiState.value
+        val saved = state.savedValues[control.id] ?: return false
+        val reading = state.readings[control.id] ?: return false
+        return control.valuesMatch(reading.raw, saved)
     }
 
     // ------------------------------------------------------------- Guarded ops
@@ -281,6 +300,47 @@ class OptimizerViewModel(private val container: AppContainer) : ViewModel() {
                         it.copy(bulkBusy = false, message = result.message)
                     }
                 }
+                PendingAction.ReapplySaved -> {
+                    val saved = _uiState.value.savedValues
+                    val applied = mutableListOf<String>()
+                    val skipped = mutableListOf<String>()
+                    val failed = mutableListOf<String>()
+                    for ((controlId, value) in saved) {
+                        val control = SettingRegistry.byId(controlId)
+                        if (control == null || !control.isValidValue(value)) {
+                            skipped += controlId
+                            continue
+                        }
+                        val reading = _uiState.value.readings[controlId]
+                        if (reading != null && reading.error == null &&
+                            control.valuesMatch(reading.raw, value)
+                        ) {
+                            skipped += control.title
+                            continue
+                        }
+                        val result = container.settingsController.apply(
+                            control = control,
+                            value = value,
+                            reason = "Re-applied saved setup",
+                        )
+                        if (result.success) applied += control.title else failed += control.title
+                    }
+                    val updated = withContext(Dispatchers.IO) {
+                        container.settingsController.readAll(SettingRegistry.all)
+                    }
+                    _uiState.update { state ->
+                        state.copy(
+                            bulkBusy = false,
+                            readings = updated.associateBy { it.controlId },
+                            message = buildString {
+                                append("Saved setup: ${applied.size} applied")
+                                if (skipped.isNotEmpty()) append(", ${skipped.size} already correct")
+                                if (failed.isNotEmpty()) append(", ${failed.size} failed")
+                                append(".")
+                            },
+                        )
+                    }
+                }
                 else -> _uiState.update { it.copy(bulkBusy = false) }
             }
         }
@@ -291,8 +351,13 @@ class OptimizerViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             _uiState.update { it.copy(readinessBusy = true) }
             val readings = _uiState.value.readings
+            val measured = runCatching {
+                container.fpsReadinessAuditor.measureRefreshRateHz()
+            }.getOrDefault(0)
             val report = withContext(Dispatchers.Default) {
-                runCatching { container.fpsReadinessAuditor.audit(readings) }.getOrNull()
+                runCatching {
+                    container.fpsReadinessAuditor.audit(readings, measuredHz = measured)
+                }.getOrNull()
             }
             _uiState.update {
                 it.copy(

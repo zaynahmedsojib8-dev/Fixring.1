@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.fixring.ffsensipro.domain.AimDrillResult
+import com.fixring.ffsensipro.domain.AppliedValueCodec
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -82,6 +83,37 @@ class UserPreferences(private val context: Context) {
         context.preferenceStore.edit { it.remove(KEY_DRILLS) }
     }
 
+    /**
+     * The value the user last applied for every control, keyed by control id.
+     *
+     * This is what makes the Optimizer remember a setup: once a row is applied the chosen
+     * value is stored here, so it can be shown as the saved value and re-applied in one tap
+     * after a reboot or a Shizuku reconnect.
+     */
+    val appliedValues: Flow<Map<String, String>> = context.preferenceStore.data.map { prefs ->
+        AppliedValueCodec.decode(prefs[KEY_APPLIED])
+    }
+
+    suspend fun recordAppliedValue(controlId: String, value: String) {
+        context.preferenceStore.edit { prefs ->
+            val current = AppliedValueCodec.decode(prefs[KEY_APPLIED]).toMutableMap()
+            current[controlId] = value
+            prefs[KEY_APPLIED] = AppliedValueCodec.encode(current)
+        }
+    }
+
+    suspend fun forgetAppliedValue(controlId: String) {
+        context.preferenceStore.edit { prefs ->
+            val current = AppliedValueCodec.decode(prefs[KEY_APPLIED]).toMutableMap()
+            current.remove(controlId)
+            prefs[KEY_APPLIED] = AppliedValueCodec.encode(current)
+        }
+    }
+
+    suspend fun clearAppliedValues() {
+        context.preferenceStore.edit { it.remove(KEY_APPLIED) }
+    }
+
     private companion object {
         val KEY_CONFIRM = booleanPreferencesKey("confirm_before_apply")
         val KEY_HAPTICS = booleanPreferencesKey("haptics_enabled")
@@ -89,6 +121,7 @@ class UserPreferences(private val context: Context) {
         val KEY_LAST_BACKUP = longPreferencesKey("last_backup_at")
         val KEY_LAST_REFRESH = longPreferencesKey("last_optimizer_refresh_at")
         val KEY_DRILLS = stringPreferencesKey("aim_drill_history")
+        val KEY_APPLIED = stringPreferencesKey("applied_control_values")
         const val DRILL_HISTORY_LIMIT = 20
     }
 }

@@ -103,7 +103,52 @@ one honest sentence about the real ceiling:
 > *Your panel tops out at 90 Hz (currently running at 60 Hz). Free Fire decides its own frame cap
 > per device and graphics setting — no app can raise that cap.*
 
+**Live refresh measurement:** the check samples `Display.refreshRate` five times over about a
+second and reports the median as *measured Hz*, so "did the refresh change actually take effect?"
+has a real answer instead of an assumption.
+
 **Graceful unsupported handling:** every control is probed. If the device does not expose the knob, the row renders as *"Unsupported — nothing was executed"* instead of offering a fake button. Probe-only knobs (like `pointer_speed`) simply disappear from the actionable list when absent.
+
+---
+
+## Saved setup (change once, stays saved)
+
+Every successful write is remembered per control in DataStore (`applied_control_values`), so:
+
+* the Optimizer still shows your chosen value after an app restart, a reboot or a Shizuku
+  reconnect — nothing has to be re-typed;
+* a row whose device value already equals your saved value is marked **SAVED** in green;
+* **Re-apply my saved setup** writes back only the rows that drifted, and shows every command in
+  the confirmation dialog first;
+* **Settings → Forget saved setup** clears the memory without touching the device.
+
+Read-back verification compares numbers numerically, because Android echoes `120` back as
+`120.0`; a string comparison used to produce a false "the device ignored the write" warning.
+
+---
+
+## Sensitivity: getting the values into the game
+
+Free Fire has no API, overlay hook or file format this app may write to. So the sensitivity side
+is deliberately a *reading and planning* tool, with the shortest honest path into the game:
+
+* every profile has **Settings text** (copies `General: 60 / Red Dot: 55 / …` to the clipboard)
+  and **Share** (plain `text/plain` intent);
+* an on-screen **How these reach the game** card lists the five steps inside the game;
+* every slider carries a practical `tuningHint` explaining what happens when it is too high or
+  too low, so increments are informed instead of random.
+
+---
+
+## Adaptive layout
+
+* The device card shows *this* phone's own name from `Build.MANUFACTURER`/`Build.MODEL`, without
+  duplicating the manufacturer ("Redmi Note 10", not "Xiaomi Xiaomi Redmi Note 10").
+* Screen content is capped at 560 dp and centred, so tablets and foldables do not stretch
+  one-handed cards across the screen.
+* The four Home quick actions re-flow to a 2×2 grid below 400 dp instead of truncating labels.
+* Profile action rows scroll horizontally; the bottom bar keeps the parent tab highlighted on
+  sub-screens (trainer → Home, log → Optimizer).
 
 ---
 

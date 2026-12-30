@@ -11,36 +11,50 @@ enum class SensitivityField(
     val label: String,
     val shortLabel: String,
     val description: String,
+    /** Practical, one-line guidance on what moving this slider actually does. */
+    val tuningHint: String,
 ) {
     GENERAL(
         label = "General",
         shortLabel = "GEN",
         description = "Camera movement while running, looting and hip-firing.",
+        tuningHint = "Too high: your camera overshoots when you flick. Too low: you cannot " +
+            "turn around fast enough. Change it in steps of 5 and keep it for a full match.",
     ),
     RED_DOT(
         label = "Red Dot",
         shortLabel = "RD",
         description = "Hip-fire camera speed with the red dot sight attached.",
+        tuningHint = "Keep it slightly above General so close-range tracking stays smooth, but " +
+            "low enough that you can stop on a head without sliding past it.",
     ),
     SCOPE_2X(
         label = "2X Scope",
         shortLabel = "2X",
         description = "Camera speed while aiming through the 2× scope.",
+        tuningHint = "Mid-range fights: this is the slider most players get wrong by setting it " +
+            "too high. If your crosshair jumps between bodies, lower it by 5.",
     ),
     SCOPE_4X(
         label = "4X Scope",
         shortLabel = "4X",
         description = "Camera speed while aiming through the 4× scope.",
+        tuningHint = "Aim for smooth, slow pans. If tracking a running enemy at 4× feels jumpy, " +
+            "drop this before you touch Sniper.",
     ),
     SNIPER(
         label = "Sniper Scope",
         shortLabel = "SR",
         description = "Camera speed inside the sniper scope for long-range flicks.",
+        tuningHint = "The slowest of the six for most players. Long-range flicks need control, " +
+            "not speed — raise it only if you run out of screen while panning.",
     ),
     FREE_LOOK(
         label = "Free Look",
         shortLabel = "FL",
         description = "How fast the free-look button pans the camera around you.",
+        tuningHint = "Purely for information gathering: fast helps you scan, slow helps you spot " +
+            "movement. It does not change aim, so tune it to taste.",
     ),
 }
 

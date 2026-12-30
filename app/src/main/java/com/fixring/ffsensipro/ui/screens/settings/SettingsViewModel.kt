@@ -27,6 +27,7 @@ sealed interface SettingsAction {
     data object ClearLogs : SettingsAction
     data object ClearBackups : SettingsAction
     data object BackupNow : SettingsAction
+    data object ClearSavedValues : SettingsAction
     data class RestoreOne(val controlId: String) : SettingsAction
 }
 
@@ -40,6 +41,8 @@ data class SettingsUiState(
     val pending: SettingsAction? = null,
     val message: String? = null,
     val result: OperationResult? = null,
+    /** How many controls have a remembered value on this phone. */
+    val savedValueCount: Int = 0,
 )
 
 class SettingsViewModel(private val container: AppContainer) : ViewModel() {
@@ -66,6 +69,11 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 _uiState.update { it.copy(logCount = count) }
             }
         }
+        viewModelScope.launch {
+            container.preferences.appliedValues.collect { saved ->
+                _uiState.update { it.copy(savedValueCount = saved.size) }
+            }
+        }
         viewModelScope.launch(Dispatchers.Default) {
             val info = runCatching { container.deviceInfoProvider.snapshot() }.getOrNull()
             _uiState.update { it.copy(deviceInfo = info) }
@@ -85,7 +93,11 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun request(action: SettingsAction) {
-        if (action !is SettingsAction.ClearLogs && !_uiState.value.shizuku.ready) {
+        // Housekeeping that only touches app data never needs Shizuku.
+        val localOnly = action is SettingsAction.ClearLogs ||
+            action is SettingsAction.ClearBackups ||
+            action is SettingsAction.ClearSavedValues
+        if (!localOnly && !_uiState.value.shizuku.ready) {
             _uiState.update {
                 it.copy(message = "Connect Shizuku before running setting operations.")
             }
@@ -121,6 +133,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 SettingsAction.ClearBackups -> {
                     withContext(Dispatchers.IO) { container.backupRepository.clear() }
                     "Backup vault cleared."
+                }
+                SettingsAction.ClearSavedValues -> {
+                    container.preferences.clearAppliedValues()
+                    "Saved setup forgotten. The values already written to the device are unchanged."
                 }
                 SettingsAction.BackupNow -> {
                     val readings = withContext(Dispatchers.IO) {

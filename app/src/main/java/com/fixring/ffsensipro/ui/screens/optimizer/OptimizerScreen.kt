@@ -283,6 +283,8 @@ private fun ControlsTab(
                         value = viewModel.effectiveValue(control),
                         deviceInfo = state.deviceInfo,
                         busy = state.busyControlId == control.id,
+                        savedValue = state.savedValues[control.id],
+                        savedIsActive = viewModel.savedValueIsActive(control),
                         onValueChange = { viewModel.setDraft(control.id, it) },
                         onApply = { viewModel.requestApply(control) },
                         onRestore = { viewModel.requestRestore(control) },
@@ -349,6 +351,8 @@ private fun ControlCard(
     value: String,
     deviceInfo: DeviceInfo?,
     busy: Boolean,
+    savedValue: String?,
+    savedIsActive: Boolean,
     onValueChange: (String) -> Unit,
     onApply: () -> Unit,
     onRestore: () -> Unit,
@@ -371,6 +375,10 @@ private fun ControlCard(
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.5.sp,
                     )
+                }
+                if (savedValue != null && savedIsActive) {
+                    MetaChip(text = "SAVED", color = SuccessGreen)
+                    Spacer(Modifier.width(6.dp))
                 }
                 MetaChip(
                     text = control.risk.label,
@@ -477,6 +485,18 @@ private fun ControlCard(
                     tint = if (backup != null) NeonRed else TextMuted,
                 )
             }
+            if (savedValue != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = if (savedIsActive) {
+                        "Saved setup: ${control.pretty(savedValue)} — active on this phone"
+                    } else {
+                        "Saved setup: ${control.pretty(savedValue)} — not active right now"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (savedIsActive) SuccessGreen else TextMuted,
+                )
+            }
             if (backup != null) {
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -513,6 +533,23 @@ private fun BulkActions(state: OptimizerUiState, viewModel: OptimizerViewModel) 
                     onClick = { viewModel.requestBulk(PendingAction.RestoreAll) },
                     modifier = Modifier.weight(1f),
                     enabled = state.shizuku.ready && state.backups.isNotEmpty() && !state.bulkBusy,
+                )
+            }
+            if (state.savedValues.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                NeonButton(
+                    text = "Re-apply my saved setup (${state.savedValues.size})",
+                    onClick = { viewModel.requestBulk(PendingAction.ReapplySaved) },
+                    modifier = Modifier.fillMaxWidth(),
+                    loading = state.bulkBusy,
+                    enabled = state.shizuku.ready && !state.bulkBusy,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Your applied values are stored on this phone and survive a restart " +
+                        "or a reboot. This writes back only the rows that drifted.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted,
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -757,6 +794,22 @@ private fun PendingActionDialog(
             onConfirm = onConfirm,
             onDismiss = onDismiss,
         )
+        PendingAction.ReapplySaved -> ConfirmDialog(
+            title = "Re-apply your saved setup?",
+            message = "FF SENSI PRO remembers the value you applied for every row and writes " +
+                "back only the ones that are not already at that value. Nothing you have never " +
+                "applied is touched.",
+            confirmLabel = "Re-apply",
+            details = state.savedValues.entries
+                .mapNotNull { (id, value) ->
+                    SettingRegistry.byId(id)?.let { control ->
+                        control.title to control.pretty(value)
+                    }
+                }
+                .sortedBy { it.first },
+            onConfirm = onConfirm,
+            onDismiss = onDismiss,
+        )
         PendingAction.ResetAll -> ConfirmDialog(
             title = "Reset every optimisation?",
             message = "All supported settings are sent back to their stock Android values and the " +
@@ -819,7 +872,12 @@ private fun ReadinessCard(state: OptimizerUiState, onRun: () -> Unit) {
                         text = if (report == null) {
                             "Not checked yet"
                         } else {
-                            "Panel ${report.panelMaxHz} Hz · now ${report.currentHz} Hz"
+                            val measured = if (report.measuredHz > 0) {
+                                " · measured ${report.measuredHz} Hz"
+                            } else {
+                                ""
+                            }
+                            "Panel ${report.panelMaxHz} Hz · now ${report.currentHz} Hz$measured"
                         },
                         style = MaterialTheme.typography.titleMedium,
                         color = TextPrimary,

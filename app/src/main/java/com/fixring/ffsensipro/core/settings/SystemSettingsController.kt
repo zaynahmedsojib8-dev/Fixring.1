@@ -2,6 +2,7 @@ package com.fixring.ffsensipro.core.settings
 
 import com.fixring.ffsensipro.core.shell.ShellExecutor
 import com.fixring.ffsensipro.core.shell.ShellResult
+import com.fixring.ffsensipro.data.prefs.UserPreferences
 import com.fixring.ffsensipro.data.repo.BackupRepository
 import com.fixring.ffsensipro.data.repo.ExecutionLogRepository
 
@@ -41,6 +42,7 @@ class SystemSettingsController(
     private val shell: ShellExecutor,
     private val backups: BackupRepository,
     private val logs: ExecutionLogRepository,
+    private val preferences: UserPreferences? = null,
 ) {
 
     suspend fun read(control: SettingControl): ControlReading {
@@ -139,7 +141,7 @@ class SystemSettingsController(
         val execution = shell.execute(command)
         val after = read(control)
 
-        val verified = execution.isSuccess && after.raw == trimmed
+        val verified = execution.isSuccess && control.valuesMatch(after.raw, trimmed)
         val warning = when {
             !execution.isSuccess -> null
             !verified && after.raw == null -> "The device did not report a value after the write."
@@ -162,6 +164,12 @@ class SystemSettingsController(
             success = execution.isSuccess,
             message = message,
         )
+
+        // Remember the value the user chose, so their setup survives an app restart, a
+        // reboot or a Shizuku reconnect without them having to re-enter anything.
+        if (execution.isSuccess) {
+            runCatching { preferences?.recordAppliedValue(control.id, trimmed) }
+        }
 
         return OperationResult(
             success = execution.isSuccess,
@@ -218,7 +226,10 @@ class SystemSettingsController(
             },
         )
 
-        if (execution.isSuccess) backups.remove(controlId)
+        if (execution.isSuccess) {
+            backups.remove(controlId)
+            runCatching { preferences?.forgetAppliedValue(control.id) }
+        }
 
         return OperationResult(
             success = execution.isSuccess,

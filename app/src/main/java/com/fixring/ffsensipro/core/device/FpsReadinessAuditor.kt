@@ -2,7 +2,11 @@ package com.fixring.ffsensipro.core.device
 
 import android.content.Context
 import android.os.Build
+import android.hardware.display.DisplayManager
 import android.os.PowerManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import com.fixring.ffsensipro.core.settings.ControlReading
 import com.fixring.ffsensipro.domain.CheckStatus
 import com.fixring.ffsensipro.domain.FpsReadiness
@@ -21,7 +25,31 @@ class FpsReadinessAuditor(
     private val deviceInfoProvider: DeviceInfoProvider,
 ) {
 
-    fun audit(readings: Map<String, ControlReading> = emptyMap()): FpsReadiness {
+    /**
+     * Samples the display's real refresh rate for about a second and returns the median.
+     *
+     * This is what makes the "did the refresh change actually take effect?" question
+     * answerable: a single `Display.refreshRate` read can catch an idle or switching mode,
+     * so five samples are taken and the middle value is reported.
+     */
+    suspend fun measureRefreshRateHz(): Int {
+        val samples = mutableListOf<Float>()
+        repeat(SAMPLES) {
+            // DisplayManager works on every supported API level; Context#getDisplay is API 30+.
+            val value = runCatching {
+                context.getSystemService(DisplayManager::class.java)
+                    ?.getDisplay(Display.DEFAULT_DISPLAY)
+                    ?.refreshRate
+            }.getOrNull()
+            if (value != null && value > 0f) samples += value
+            delay(SAMPLE_INTERVAL_MS)
+        }
+        if (samples.isEmpty()) return 0
+        samples.sort()
+        return samples[samples.size / 2].toInt()
+    }
+
+    fun audit(readings: Map<String, ControlReading> = emptyMap(), measuredHz: Int = 0): FpsReadiness {
         val device = runCatching { deviceInfoProvider.snapshot() }.getOrNull()
         val panelMax = device?.supportedRefreshRates?.maxOrNull() ?: 0
         val current = device?.refreshRateHz?.toInt() ?: 0
@@ -59,6 +87,7 @@ class FpsReadinessAuditor(
         }
 
         return FpsReadiness(
+            measuredHz = measuredHz,
             panelMaxHz = panelMax,
             currentHz = current,
             checks = checks,
@@ -86,5 +115,10 @@ class FpsReadinessAuditor(
                 else -> "Unknown"
             }
         }.getOrNull()
+    }
+
+    private companion object {
+        const val SAMPLES = 5
+        const val SAMPLE_INTERVAL_MS = 220L
     }
 }

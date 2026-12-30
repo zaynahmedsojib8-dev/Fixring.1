@@ -132,8 +132,8 @@ class AimDrillSession(
             hits = hitCount,
             total = total,
             avgReactionMs = avg,
-            bestReactionMs = reactions.min(),
-            worstReactionMs = reactions.max(),
+            bestReactionMs = reactions.minOrNull() ?: 0,
+            worstReactionMs = reactions.maxOrNull() ?: 0,
             avgErrorRatio = errorSum / reactions.size,
             consistencyMs = sqrt(variance).toInt(),
         )

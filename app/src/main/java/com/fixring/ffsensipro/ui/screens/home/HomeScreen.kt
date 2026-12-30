@@ -1,6 +1,7 @@
 package com.fixring.ffsensipro.ui.screens.home
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -163,34 +165,33 @@ fun HomeScreen(
                 )
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    IconActionButton(
-                        icon = Icons.Rounded.Refresh,
-                        label = "Re-sync",
-                        onClick = viewModel::refreshAll,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconActionButton(
-                        icon = Icons.Rounded.Save,
-                        label = "Backup",
-                        onClick = viewModel::backupCurrentSettings,
-                        modifier = Modifier.weight(1f),
-                        enabled = state.shizuku.ready && state.busyLabel == null,
-                    )
-                    IconActionButton(
-                        icon = Icons.Rounded.Restore,
-                        label = "Restore",
-                        onClick = viewModel::restoreAll,
-                        modifier = Modifier.weight(1f),
-                        enabled = state.shizuku.ready && state.backupCount > 0 && state.busyLabel == null,
-                    )
-                    IconActionButton(
-                        icon = Icons.Rounded.Speed,
-                        label = "Tune",
-                        onClick = { onNavigate(Destination.OPTIMIZER.route) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                QuickActionRow(
+                    actions = listOf(
+                        QuickAction(
+                            icon = Icons.Rounded.Refresh,
+                            label = "Re-sync",
+                            onClick = viewModel::refreshAll,
+                        ),
+                        QuickAction(
+                            icon = Icons.Rounded.Save,
+                            label = "Backup",
+                            onClick = viewModel::backupCurrentSettings,
+                            enabled = state.shizuku.ready && state.busyLabel == null,
+                        ),
+                        QuickAction(
+                            icon = Icons.Rounded.Restore,
+                            label = "Restore",
+                            onClick = viewModel::restoreAll,
+                            enabled = state.shizuku.ready && state.backupCount > 0 &&
+                                state.busyLabel == null,
+                        ),
+                        QuickAction(
+                            icon = Icons.Rounded.Speed,
+                            label = "Tune",
+                            onClick = { onNavigate(Destination.OPTIMIZER.route) },
+                        ),
+                    ),
+                )
             }
             if (state.busyLabel != null) {
                 item {
@@ -260,6 +261,43 @@ fun HomeScreen(
             success = result.success,
             onDismiss = viewModel::consumeResult,
         )
+    }
+}
+
+/**
+ * One quick action. Kept as data so [QuickActionRow] can re-flow it for narrow phones: four
+ * buttons with text labels do not fit a 360 dp screen without truncating.
+ */
+private data class QuickAction(
+    val icon: ImageVector,
+    val label: String,
+    val onClick: () -> Unit,
+    val enabled: Boolean = true,
+)
+
+@Composable
+private fun QuickActionRow(actions: List<QuickAction>) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth < 400.dp) 2 else actions.size
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            actions.chunked(columns).forEach { rowActions ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    rowActions.forEach { action ->
+                        IconActionButton(
+                            icon = action.icon,
+                            label = action.label,
+                            onClick = action.onClick,
+                            modifier = Modifier.weight(1f),
+                            enabled = action.enabled,
+                        )
+                    }
+                    // Keep a short last row aligned with the grid instead of stretching it.
+                    repeat(columns - rowActions.size) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -377,7 +415,7 @@ private fun DeviceCard(device: DeviceInfo?, onOpenPerformance: () -> Unit) {
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = device?.let { "${it.manufacturer} ${it.model}" } ?: "Reading…",
+                        text = device?.displayName ?: "Reading this phone…",
                         style = MaterialTheme.typography.titleLarge,
                         color = TextPrimary,
                         fontWeight = FontWeight.Bold,

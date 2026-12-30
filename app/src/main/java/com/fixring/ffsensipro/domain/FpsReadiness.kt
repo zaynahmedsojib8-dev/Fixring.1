@@ -11,6 +11,8 @@ data class FpsReadiness(
     val currentHz: Int,
     val checks: List<ReadinessCheck>,
     val summary: String,
+    /** Live measurement taken over ~1 s of samples; 0 when it could not be measured. */
+    val measuredHz: Int = 0,
 ) {
     val warningCount: Int get() = checks.count { it.status == CheckStatus.WARN }
     val goodCount: Int get() = checks.count { it.status == CheckStatus.GOOD }
