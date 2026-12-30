@@ -190,6 +190,29 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # On an explicit request (`[publish-apk]` in the commit message) the release APK is also
+      # committed back into the repository, so it can be published to other channels without
+      # downloading CI artifacts. The commit it creates carries `[skip-publish]`, which is what
+      # stops the mirror from looping.
+      - name: Mirror release APK into dist/ (opt-in)
+        if: >-
+          steps.build.outcome == 'success' && github.event_name == 'push' &&
+          contains(github.event.head_commit.message, '[publish-apk]') &&
+          !contains(github.event.head_commit.message, '[skip-publish]')
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp artifacts/app-release.apk dist/app-release.apk
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f dist/app-release.apk
+          if git diff --cached --quiet; then
+            echo "dist/app-release.apk already up to date"
+          else
+            git commit -m "ci: mirror signed release APK into dist/ [skip-publish]"
+            git push origin "HEAD:${{ github.ref_name }}"
+          fi
+
       - name: Upload build log
         if: always()
         uses: actions/upload-artifact@v4

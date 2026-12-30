@@ -58,7 +58,7 @@ data class OptimizerUiState(
     val readinessBusy: Boolean = false,
     /** Value the user last applied for each control (DataStore backed, survives restarts). */
     val savedValues: Map<String, String> = emptyMap(),
-) {
+)
 
 class OptimizerViewModel(private val container: AppContainer) : ViewModel() {
 
