@@ -279,6 +279,12 @@ Only the Shizuku provider entry in `AndroidManifest.xml` (with `android.permissi
 
 ---
 
+### Ready-made builds in this repository
+
+`dist/app-release.apk` is a CI-built, signed release APK mirrored into the repo (CI refreshes it
+when a commit message contains `[publish-apk]`). `FF-SENSI-PRO-kivabe-install-korben.txt` is a
+Bangla install / Shizuku / honest-FPS guide for whoever just wants to install the app.
+
 ## Verification status
 
 * **Verified in CI:** `testDebugUnitTest` passes, `assembleDebug` and `assembleRelease` both produce
