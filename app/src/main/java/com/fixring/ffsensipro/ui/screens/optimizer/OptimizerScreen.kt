@@ -447,10 +447,11 @@ private fun ControlCard(
                 maxLines = 1,
             )
 
-            if (control.caution != null) {
+            val caution = control.caution
+            if (caution != null) {
                 Spacer(Modifier.height(8.dp))
                 HintBanner(
-                    text = control.caution,
+                    text = caution,
                     color = WarnAmber,
                     icon = Icons.Rounded.Info,
                 )
@@ -705,12 +706,13 @@ private fun PendingActionDialog(
                 details = buildList {
                     if (control != null) {
                         add(
-                            "Command",
-                            backup?.originalRaw?.let { control.applyCommand(it) }
-                                ?: control.resetCommand(),
+                            "Command" to (
+                                backup?.originalRaw?.let { control.applyCommand(it) }
+                                    ?: control.resetCommand()
+                                ),
                         )
-                        add("Saved value", control.pretty(backup?.originalRaw))
-                        add("Currently", state.readings[action.controlId]?.pretty ?: "—")
+                        add("Saved value" to control.pretty(backup?.originalRaw))
+                        add("Currently" to (state.readings[action.controlId]?.pretty ?: "—"))
                     }
                 },
                 onConfirm = onConfirm,

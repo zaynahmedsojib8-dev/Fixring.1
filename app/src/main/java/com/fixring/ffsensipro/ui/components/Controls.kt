@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -298,7 +299,7 @@ fun NavRow(
             Spacer(Modifier.size(6.dp))
         }
         Icon(
-            androidx.compose.material.icons.Icons.Rounded.ChevronRight,
+            androidx.compose.material.icons.Icons.Rounded.KeyboardArrowRight,
             contentDescription = null,
             tint = TextMuted,
             modifier = Modifier.size(18.dp),

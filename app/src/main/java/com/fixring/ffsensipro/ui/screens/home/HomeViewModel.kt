@@ -86,7 +86,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                         preferences = prefs,
                     )
                 }
-            }.collect()
+            }.collect { }
         }
     }
 
