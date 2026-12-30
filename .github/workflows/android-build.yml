@@ -21,36 +21,59 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v3
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
-      - name: Unit tests
-        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest
+      - name: Build (unit tests, debug APK, release APK)
+        id: build
+        continue-on-error: true
+        run: |
+          ./gradlew --no-daemon --stacktrace \
+            testDebugUnitTest assembleDebug assembleRelease 2>&1 | tee gradle-build.log
+          exit ${PIPESTATUS[0]}
 
-      - name: Assemble debug APK
-        run: ./gradlew --no-daemon --stacktrace assembleDebug
-
-      - name: Assemble release APK
-        run: ./gradlew --no-daemon --stacktrace assembleRelease
+      - name: Surface compiler errors as annotations
+        if: steps.build.outcome == 'failure'
+        run: |
+          python3 - <<'PY'
+          import os
+          lines = open('gradle-build.log', errors='ignore').read().splitlines()
+          markers = ('e: ', 'error:', 'FAILURE:', 'Caused by:', "Execution failed")
+          seen = []
+          for line in lines:
+              stripped = line.strip()
+              if not stripped or stripped in seen:
+                  continue
+              if any(m.lower() in stripped.lower() for m in markers):
+                  seen.append(stripped)
+          def esc(text):
+              return text.replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+          if seen:
+              for chunk_start in range(0, min(len(seen), 30), 6):
+                  chunk = seen[chunk_start:chunk_start + 6]
+                  print(f"::error title=Gradle errors {chunk_start // 6 + 1}::{esc(' || '.join(chunk))[:30000]}")
+          else:
+              print(f"::error title=Gradle failure::{esc(' || '.join(lines[-15:]))[:30000]}")
+          PY
+          exit 1
 
       - name: Collect APKs
+        if: steps.build.outcome == 'success'
         run: |
           mkdir -p artifacts
           find app/build/outputs/apk -name "*.apk" -exec cp {} artifacts/ \;
           ls -la artifacts
 
       - name: Upload APKs
+        if: steps.build.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: ff-sensi-pro-apks
@@ -58,13 +81,11 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload build reports on failure
-        if: failure()
+      - name: Upload build log
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: build-reports
-          path: |
-            app/build/reports/**
-            build/reports/**
+          name: gradle-build-log
+          path: gradle-build.log
           if-no-files-found: ignore
           retention-days: 7
