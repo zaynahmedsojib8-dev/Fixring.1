@@ -29,6 +29,7 @@ class SettingControlTest {
         proposedValue = "0.5",
         valueType = ValueType.DECIMAL,
         numericRange = 0f..2f,
+        unitSuffix = "×",
     )
 
     @Test
